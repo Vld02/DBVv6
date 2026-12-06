@@ -798,3 +798,124 @@ test('repeated offline and online events do not create parallel connection attem
   assert.deepEqual(env.timerDelays(), []);
 });
 
+
+
+function createWebAppEntryEnvironment() {
+  const source = read('google-apps-script/Code.gs');
+  const start = source.indexOf('function doGet(e) {');
+  const endMarker = '\\n}\\n\\n/**\\n * Возвращает HTML-контент файла.';
+  const end = source.indexOf(endMarker, start);
+  assert.ok(start >= 0 && end >= 0, 'Code.gs должен содержать одну точку входа doGet');
+
+  let requestedTemplate = null;
+  let pageTitle = null;
+  let frameMode = null;
+  let faviconUrl = null;
+  const metaTags = [];
+  let assignedBridgeNonce = null;
+  const output = {
+    setTitle(value) { pageTitle = value; return this; },
+    setXFrameOptionsMode(value) { frameMode = value; return this; },
+    addMetaTag(name, content) { metaTags.push([name, content]); return this; },
+    setFaviconUrl(value) { faviconUrl = value; return this; }
+  };
+
+  const context = {
+    APP_CONFIG: { APP_TITLE: 'ДБВv6' },
+    WEBAPP_FAVICON_URL: 'https://example.test/favicon.png',
+    HtmlService: {
+      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' },
+      createTemplateFromFile(name) {
+        requestedTemplate = name;
+        const template = {
+          BRIDGE_NONCE: null,
+          evaluate() { assignedBridgeNonce = this.BRIDGE_NONCE; return output; }
+        };
+        return template;
+      }
+    },
+    ContentService: {
+      createTextOutput(value) { return { kind: 'text', content: value }; }
+    },
+    createPublicClientConfigJsonpOutput_(callback) {
+      return { kind: 'public-config', callback };
+    }
+  };
+
+  vm.runInNewContext(source.slice(start, end + 2), context, {
+    filename: 'google-apps-script/Code.gs#doGet'
+  });
+
+  return {
+    invoke: parameters => context.doGet({ parameter: parameters || {} }),
+    get requestedTemplate() { return requestedTemplate; },
+    get pageTitle() { return pageTitle; },
+    get frameMode() { return frameMode; },
+    get faviconUrl() { return faviconUrl; },
+    get metaTags() { return metaTags; },
+    get assignedBridgeNonce() { return assignedBridgeNonce; }
+  };
+}
+
+test('обычное открытие Apps Script показывает уведомление о новом адресе', () => {
+  const env = createWebAppEntryEnvironment();
+  env.invoke({});
+
+  assert.equal(env.requestedTemplate, 'NewDomainNotice');
+  assert.equal(env.pageTitle, 'ДБВv6 — новый адрес');
+  assert.equal(env.frameMode, 'ALLOWALL');
+});
+
+test('прежний интерфейс Apps Script остаётся доступен через view=legacy', () => {
+  const env = createWebAppEntryEnvironment();
+  env.invoke({ view: 'legacy' });
+
+  assert.equal(env.requestedTemplate, 'index');
+  assert.equal(env.pageTitle, 'ДБВv6');
+  assert.deepEqual(env.metaTags, [['viewport', 'width=device-width, initial-scale=1']]);
+  assert.equal(env.faviconUrl, 'https://example.test/favicon.png');
+});
+
+test('маршрут публичной конфигурации не попадает на уведомление', () => {
+  const env = createWebAppEntryEnvironment();
+  const result = env.invoke({
+    view: 'publicConfig',
+    callback: 'window.__DBV6_PUBLIC_CONFIG_test'
+  });
+
+  assert.equal(result.kind, 'public-config');
+  assert.equal(result.callback, 'window.__DBV6_PUBLIC_CONFIG_test');
+  assert.equal(env.requestedTemplate, null);
+});
+
+test('iframe bridge остаётся отдельным серверным маршрутом', () => {
+  const env = createWebAppEntryEnvironment();
+  env.invoke({
+    view: 'localShellBridge',
+    bridgeNonce: 'abcdefghijklmnopqrstuvwxyz123456'
+  });
+
+  assert.equal(env.requestedTemplate, 'LocalShellBridge');
+  assert.equal(env.assignedBridgeNonce, 'abcdefghijklmnopqrstuvwxyz123456');
+  assert.equal(env.pageTitle, 'ДБВv6 — серверный мост');
+  assert.equal(env.frameMode, 'ALLOWALL');
+});
+
+test('iframe bridge по-прежнему отклоняет некорректный nonce', () => {
+  const env = createWebAppEntryEnvironment();
+  const result = env.invoke({
+    view: 'localShellBridge',
+    bridgeNonce: 'invalid'
+  });
+
+  assert.equal(result.content, 'Некорректный параметр соединения.');
+  assert.equal(env.requestedTemplate, null);
+});
+
+test('уведомление содержит переход на новый адрес в верхнем окне браузера', () => {
+  const notice = read('google-apps-script/NewDomainNotice.html');
+
+  assert.match(notice, /У приложения новый адрес/);
+  assert.match(notice, /href="https:\\/\\/vld02\\.github\\.io\\/DBVv6\\/"/);
+  assert.match(notice, /target="_top"/);
+});

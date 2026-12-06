@@ -178,7 +178,7 @@ function doGet(e) {
     bridgeTemplate.BRIDGE_NONCE = bridgeNonce;
     return bridgeTemplate
       .evaluate()
-      .setTitle('ДБВv5 — серверный мост')
+      .setTitle('ДБВv6 — серверный мост')
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   }
 

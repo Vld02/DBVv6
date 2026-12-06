@@ -9,6 +9,33 @@ const test = require('node:test');
 const ROOT = path.resolve(__dirname, '../..');
 const read = relativePath => fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
 
+test('static fallback configuration contains current DBVv6 labels and public links', () => {
+  const window = {};
+  vm.runInNewContext(read('github/static-shell/client-config.js'), { window }, {
+    filename: 'github/static-shell/client-config.js'
+  });
+
+  const config = window.DBV6_STATIC_CONFIG;
+  assert.equal(config.app.title, 'ДБВv6');
+  assert.equal(config.app.sectionNames.docs, 'ДБВv6 Документы');
+  assert.equal(config.app.sectionNames.attendance, 'ДБВv6 Посещаемость');
+  assert.equal(config.app.sectionNames.gear, 'ДБВv6 Снаряжение');
+
+  assert.equal(
+    config.client.urls.attendanceTable,
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vQAnNOAevcu7f79FGp8ol6XHXki2BUa_zXnujvbk-g3EzvQBXkVqFuK-SKMTfDHhMlRikuu220nf77D/pubhtml?gid=866330013&single=true&widget=true&headers=false'
+  );
+  assert.equal(
+    config.client.urls.attendanceForm,
+    'https://docs.google.com/forms/d/e/1FAIpQLSdGwQQhPaY3wXjT90TX2daQx7U-mjnfkoL_7VZ9nJ8NUqbKtw/viewform?entry.286976530'
+  );
+  assert.equal(
+    config.client.urls.trainingSheet,
+    'https://docs.google.com/spreadsheets/d/1K1TtjIL2retzFoXBlQaePKbeKIEkMZZedZX-Ans4VjY/edit?usp=sharing'
+  );
+  assert.equal(JSON.stringify(config).includes('ДБВv5'), false);
+});
+
 function createBridgeEnvironment() {
   const windowListeners = new Map();
   const postedMessages = [];

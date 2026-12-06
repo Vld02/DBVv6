@@ -1,27 +1,34 @@
 /**
- * Собирает публичную конфигурацию из Config-файлов для index.html.
- * @returns {string}
+ * Собирает только публичные настройки, необходимые браузерному интерфейсу.
+ * Ссылки на закрытые таблицы/папки и серверные параметры в объект не включаются.
+ * @returns {{version:number, app:Object, client:Object}}
  */
-function getClientConfigScript() {
+function buildPublicClientConfig_() {
   const responsiveConfig = getResponsiveClientConfig_();
   const storageRetention = Object.assign({}, GENERAL_CLIENT_CONFIG.storageRetention);
   if (!Number.isInteger(storageRetention.documentAthleteDirectoryMonths) ||
       storageRetention.documentAthleteDirectoryMonths < 1) {
     throw new Error('Срок хранения справочника спортсменов должен быть целым числом календарных месяцев не меньше 1.');
   }
+
   const clientConfig = {
     storageKeys: Object.assign({}, GENERAL_CLIENT_CONFIG.storageKeys, TechnicalConfig.storageKeys),
     storageRetention,
     timings: Object.assign({}, GENERAL_CLIENT_CONFIG.timings, TRAINING_CONFIG.client.timings, DOCUMENTS_CONFIG.client.timings),
-    urls: Object.assign({}, GENERAL_CLIENT_CONFIG.urls, TRAINING_CONFIG.client.urls, {
+    urls: {
+      ipLookup: GENERAL_CLIENT_CONFIG.urls.ipLookup,
+      attendanceTable: TRAINING_CONFIG.client.urls.attendanceTable,
+      attendanceForm: TRAINING_CONFIG.client.urls.attendanceForm,
+      // Ссылка уже использовалась старой страницей как действие открытия таблицы тренировок.
       trainingSheet: TRAINING_CONFIG.spreadsheetUrl
-    }),
+    },
     authFields: {
       login: CONFIG.AUTH.loginHeader,
       password: CONFIG.AUTH.passwordHeader,
       snils: CONFIG.AUTH.snilsHeader
     },
     ui: TRAINING_CONFIG.client.ui,
+    noGroupLabel: TRAINING_CONFIG.noGroupLabel,
     validation: {
       enrollmentYearMin: EDIT_CONFIG.rules.YEAR.min,
       enrollmentYearOffset: EDIT_CONFIG.rules.YEAR.maxOffset
@@ -29,7 +36,66 @@ function getClientConfigScript() {
     responsive: responsiveConfig,
     documentSections: DOCUMENTS_CONFIG.client.documentSections
   };
-  return `window.CLIENT_CONFIG = ${JSON.stringify(clientConfig).replace(/</g, '\\u003c')};`;
+
+  return {
+    version: 1,
+    app: {
+      title: APP_CONFIG.APP_TITLE,
+      themeColor: APP_CONFIG.THEME_COLOR,
+      iconUrls: APP_CONFIG.ICON_URLS,
+      sectionNames: APP_CONFIG.SECTION_NAMES
+    },
+    client: clientConfig
+  };
+}
+
+/**
+ * Сохраняет совместимость старой страницы Google Apps Script.
+ * @returns {string}
+ */
+function getClientConfigScript() {
+  const clientConfig = buildPublicClientConfig_().client;
+  const safeJson = JSON.stringify(clientConfig)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  return `window.CLIENT_CONFIG = ${safeJson};`;
+}
+
+/**
+ * Отдаёт публичную конфигурацию статической оболочке через JSONP.
+ * Маршрут не требует авторизации и не возвращает идентификаторы основной таблицы
+ * документов и папки вложений, реквизиты пользователей, административные токены
+ * или серверные секреты. Ссылка таблицы тренировок оставлена как действующая
+ * пользовательская ссылка, которую старая страница уже передавала браузеру.
+ * @param {string} callback
+ * @returns {GoogleAppsScript.Content.TextOutput}
+ */
+function createPublicClientConfigJsonpOutput_(callback) {
+  if (!/^window\.__DBV6_PUBLIC_CONFIG_[A-Za-z0-9_]+$/.test(String(callback || ''))) {
+    return ContentService
+      .createTextOutput('/* Invalid public-config callback */')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+
+  let payload;
+  try {
+    payload = { ok: true, config: buildPublicClientConfig_() };
+  } catch (error) {
+    payload = {
+      ok: false,
+      error: 'Не удалось подготовить публичные настройки приложения.'
+    };
+  }
+
+  const json = JSON.stringify(payload)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+
+  return ContentService
+    .createTextOutput(`${callback}(${json});`)
+    .setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
 
 /**
@@ -96,7 +162,26 @@ function getSheet(name, createIfMissing = false) {
  * ТОЧКА ВХОДА WEB-APP
  *************************************************/
 /** Рендерит интерфейс веб-приложения. */
-function doGet() {
+function doGet(e) {
+  const params = e && e.parameter ? e.parameter : {};
+  if (params.view === 'publicConfig') {
+    return createPublicClientConfigJsonpOutput_(params.callback || '');
+  }
+
+  if (params.view === 'localShellBridge') {
+    const bridgeNonce = String(params.bridgeNonce || '');
+    if (!/^[A-Za-z0-9_-]{20,120}$/.test(bridgeNonce)) {
+      return ContentService.createTextOutput('Некорректный параметр соединения.');
+    }
+
+    const bridgeTemplate = HtmlService.createTemplateFromFile('LocalShellBridge');
+    bridgeTemplate.BRIDGE_NONCE = bridgeNonce;
+    return bridgeTemplate
+      .evaluate()
+      .setTitle('ДБВv6 — серверный мост')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  }
+
   let output = HtmlService
     .createTemplateFromFile('index')
     .evaluate()
@@ -858,18 +943,23 @@ function getAthleteDirectoryForClient_() {
 
 /**
  * Создаёт короткоживущий пропуск на получение полного справочника.
- * Пропуск выдаётся только после успешной проверки всех требуемых факторов входа.
- * @param {string} adminFio Подтверждённое ФИО администратора.
+ * Пропуск привязан к ФИО, дате рождения и СНИЛС подтверждённой строки.
+ * @param {{fio:string,birthDate:string,snils:string}} adminIdentity
  * @returns {string}
  */
-function createAthleteDirectoryAccessToken_(adminFio) {
-  const normalizedAdminFio = String(adminFio || '').trim();
-  if (!canLoadAthleteDirectory_(normalizedAdminFio)) return '';
+function createAthleteDirectoryAccessToken_(adminIdentity) {
+  const authIdentity = {
+    fio: String(adminIdentity && adminIdentity.fio || '').trim(),
+    birthDate: formatAuthPasswordValue_(adminIdentity && adminIdentity.birthDate).trim(),
+    snils: normalizeSnils(adminIdentity && adminIdentity.snils)
+  };
+  if (!authIdentity.fio || !authIdentity.birthDate ||
+      !canLoadAthleteDirectory_(authIdentity.fio)) return '';
 
   const token = Utilities.getUuid();
   const cacheKey = 'document-athlete-directory-access:' + token;
   CacheService.getScriptCache().put(cacheKey, JSON.stringify({
-    adminFio: normalizedAdminFio
+    authIdentity
   }), 600);
   return token;
 }
@@ -935,19 +1025,25 @@ function getAdminAccessTokenExpiry_() {
 
 /**
  * Создаёт подписанный сервером пропуск на административные операции.
- * Он действует столько же, сколько локальный справочник, и не зависит
- * от переданного клиентом значения adminFio.
- * @param {string} adminFio ФИО администратора из серверного списка.
+ * Полномочия привязаны к подтверждённым ФИО, дате рождения и СНИЛС.
+ * @param {{fio:string,birthDate:string,snils:string}} adminIdentity
  * @returns {{token:string,expiresAt:number}|null}
  */
-function createAdminAccessToken_(adminFio) {
-  const normalizedAdminFio = String(adminFio || '').trim();
-  if (!canLoadAthleteDirectory_(normalizedAdminFio)) return null;
+function createAdminAccessToken_(adminIdentity) {
+  const authIdentity = {
+    fio: String(adminIdentity && adminIdentity.fio || '').trim(),
+    birthDate: formatAuthPasswordValue_(adminIdentity && adminIdentity.birthDate).trim(),
+    snils: normalizeSnils(adminIdentity && adminIdentity.snils)
+  };
+  if (!authIdentity.fio || !authIdentity.birthDate ||
+      !canLoadAthleteDirectory_(authIdentity.fio)) return null;
 
   const expiresAt = getAdminAccessTokenExpiry_();
   const payload = Utilities.base64EncodeWebSafe(JSON.stringify({
-    version: 1,
-    adminFio: normalizedAdminFio,
+    version: 2,
+    adminFio: authIdentity.fio,
+    birthDate: authIdentity.birthDate,
+    snils: authIdentity.snils,
     expiresAt,
     nonce: Utilities.getUuid()
   }), Utilities.Charset.UTF_8);
@@ -963,7 +1059,7 @@ function createAdminAccessToken_(adminFio) {
  * @param {string} token Пропуск из локального хранилища браузера.
  * @returns {{adminFio:string,expiresAt:number}|null}
  */
-function verifyAdminAccessToken_(token) {
+function verifyAdminAccessToken_(token, authenticatedIdentity) {
   try {
     const parts = String(token || '').trim().split('.');
     if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
@@ -978,10 +1074,24 @@ function verifyAdminAccessToken_(token) {
     ).getDataAsString('UTF-8');
     const payload = JSON.parse(payloadText);
     const adminFio = String(payload && payload.adminFio || '').trim();
+    const adminBirthDate = formatAuthPasswordValue_(payload && payload.birthDate).trim();
+    const adminSnils = normalizeSnils(payload && payload.snils);
     const expiresAt = Number(payload && payload.expiresAt);
 
-    if (payload.version !== 1 ||
+    const identityFio = String(authenticatedIdentity && authenticatedIdentity.fio || '').trim();
+    const identityBirthDate = formatAuthPasswordValue_(
+      authenticatedIdentity && authenticatedIdentity.birthDate
+    ).trim();
+    const identitySnils = normalizeSnils(authenticatedIdentity && authenticatedIdentity.snils);
+
+    if (payload.version !== 2 ||
         !adminFio ||
+        !adminBirthDate ||
+        !identityFio ||
+        !identityBirthDate ||
+        normalizeLogin(adminFio) !== normalizeLogin(identityFio) ||
+        adminBirthDate !== identityBirthDate ||
+        adminSnils !== identitySnils ||
         !Number.isFinite(expiresAt) ||
         expiresAt <= Date.now() ||
         !canLoadAthleteDirectory_(adminFio)) {
@@ -1014,12 +1124,21 @@ function constantTimeStringEquals_(first, second) {
 
 /**
  * Отдельно загружает полный список для уже авторизованного администратора.
+ * Пропуск и текущая сессия должны принадлежать одной подтверждённой записи.
  * @param {string} accessToken Короткоживущий пропуск, выданный при успешном входе.
+ * @param {string} login ФИО из текущей подтверждаемой сессии.
+ * @param {string} password Дата рождения из текущей подтверждаемой сессии.
+ * @param {string} snils СНИЛС из текущей подтверждаемой сессии.
  * @returns {{athleteDirectory?: Array, error?: string}}
  */
-function loadAthleteDirectoryForClient(accessToken) {
+function loadAthleteDirectoryForClient(accessToken, login, password, snils) {
   const token = String(accessToken || '').trim();
   if (!token) return { error: 'Не передан доступ к справочнику спортсменов.' };
+
+  const authenticatedIdentity = findAuthenticatedResultRowForAccess_(login, password, snils);
+  if (!authenticatedIdentity) {
+    return { error: 'Для загрузки справочника необходимо подтвердить вход.' };
+  }
 
   const cacheKey = 'document-athlete-directory-access:' + token;
   const cachedTicket = CacheService.getScriptCache().get(cacheKey);
@@ -1032,15 +1151,25 @@ function loadAthleteDirectoryForClient(accessToken) {
     return { error: 'Не удалось проверить доступ к справочнику спортсменов.' };
   }
 
-  const adminFio = String(ticket && ticket.adminFio || '').trim();
-  if (!canLoadAthleteDirectory_(adminFio)) {
+  const ticketIdentity = ticket && ticket.authIdentity;
+  const authIdentity = ticketIdentity && {
+    fio: String(ticketIdentity.fio || '').trim(),
+    birthDate: formatAuthPasswordValue_(ticketIdentity.birthDate).trim(),
+    snils: normalizeSnils(ticketIdentity.snils)
+  };
+  const adminFio = authIdentity && authIdentity.fio || '';
+  const sameIdentity = Boolean(authIdentity && authIdentity.birthDate &&
+    normalizeLogin(authIdentity.fio) === normalizeLogin(authenticatedIdentity.fio) &&
+    authIdentity.birthDate === authenticatedIdentity.birthDate &&
+    authIdentity.snils === authenticatedIdentity.snils);
+  if (!sameIdentity || !canLoadAthleteDirectory_(adminFio)) {
     return { error: 'Нет разрешения на получение полного справочника спортсменов.' };
   }
 
   const startedAt = Date.now();
   try {
     const athleteDirectory = getAthleteDirectoryForClient_();
-    const adminAccess = createAdminAccessToken_(adminFio);
+    const adminAccess = createAdminAccessToken_(authIdentity);
     if (!adminAccess) throw new Error('Не удалось выдать административный доступ.');
     logStage('Фоновая загрузка полного справочника спортсменов', startedAt);
     return {
@@ -1203,7 +1332,7 @@ function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowInd
   if (options.includeAthleteDirectory === true && canLoadAthleteDirectory_(authIdentity.fio)) {
     const directoryTicketStartedAt = Date.now();
     try {
-      response.athleteDirectoryToken = createAthleteDirectoryAccessToken_(authIdentity.fio);
+      response.athleteDirectoryToken = createAthleteDirectoryAccessToken_(authIdentity);
       if (!response.athleteDirectoryToken) response.athleteDirectoryLoadFailed = true;
     } catch (error) {
       // Неудача выдачи пропуска не должна отменять успешный вход.
@@ -1495,7 +1624,13 @@ function findAuthenticatedResultRowForAccess_(login, password, snils) {
     const group = groupCol >= 0
       ? formatCellValue(sheet.getRange(i + 2, groupCol + 1).getValue()).trim()
       : '';
-    return { fio, group };
+    return {
+      fio,
+      birthDate: rowPassword,
+      snils: rowSnils,
+      group,
+      rowIndex: i + 2
+    };
   }
 
   return null;
@@ -1516,7 +1651,7 @@ function findNames(inputs, login, password, snils, adminAccessToken = '') {
     throw new Error('Для подбора ФИО необходимо повторно подтвердить вход.');
   }
 
-  const hasAdminAccess = Boolean(verifyAdminAccessToken_(adminAccessToken));
+  const hasAdminAccess = Boolean(verifyAdminAccessToken_(adminAccessToken, authenticatedRow));
   if (!canFillTraining_(authenticatedRow.fio, authenticatedRow.group) && !hasAdminAccess) {
     throw new Error('Нет права на подбор ФИО для заполнения посещаемости.');
   }
@@ -1531,7 +1666,8 @@ function findNames(inputs, login, password, snils, adminAccessToken = '') {
  * @returns {string}
  */
 function getFullNamesCacheKey_() {
-  return `${TechnicalConfig.NAMES_CACHE_KEY}:${TRAINING_CONFIG.athleteNameHeader}`;
+  // Новая схема разбора ФИО несовместима с объектами, сохранёнными старой версией.
+  return `${TechnicalConfig.NAMES_CACHE_KEY}:v3:${TRAINING_CONFIG.athleteNameHeader}`;
 }
 
 /**
@@ -1566,6 +1702,7 @@ function loadFullNames() {
   cache.put(cacheKey, JSON.stringify(values), TRAINING_CONFIG.NAMES_CACHE_TTL_SECONDS);
   return values;
 }
+
 
 /**
  * Подбирает лучшие варианты полного ФИО для одного ввода.
@@ -1614,7 +1751,9 @@ function processInput(input, fullNames) {
  * @returns {Array<{timestamp:string,date:string,coach:string,place:string,fio:string,fioGroups:Array<{group:string,names:string[]}>}>}
  */
 function getTrainingHistory() {
-  const ss = SpreadsheetApp.openById(extractGoogleResourceId_(TRAINING_CONFIG.spreadsheetUrl));
+  const trainingSpreadsheetUrl = String(TRAINING_CONFIG.spreadsheetUrl || '').trim();
+  if (!trainingSpreadsheetUrl) return [];
+  const ss = SpreadsheetApp.openById(extractGoogleResourceId_(trainingSpreadsheetUrl));
   const sheet = ss.getSheetByName(TRAINING_CONFIG.responseSheetName);
   if (!sheet) return [];
 
@@ -1917,16 +2056,17 @@ function isValidRuDate_(value) {
   return day <= daysInMonth;
 }
 
-function canEditDocumentField_(fieldConfig, adminAccessToken = '') {
+function canEditDocumentField_(fieldConfig, adminAccessToken = '', authenticatedIdentity = null) {
   if (!fieldConfig) return false;
   if (fieldConfig.editable === true) return true;
-  return fieldConfig.editable === 'admin' && Boolean(verifyAdminAccessToken_(adminAccessToken));
+  return fieldConfig.editable === 'admin' &&
+    Boolean(verifyAdminAccessToken_(adminAccessToken, authenticatedIdentity));
 }
 
-function validateEditableFieldValue_(columnName, value, adminAccessToken = '') {
+function validateEditableFieldValue_(columnName, value, adminAccessToken = '', authenticatedIdentity = null) {
   const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig) throw new Error('Поле не настроено для редактирования.');
-  if (!canEditDocumentField_(fieldConfig, adminAccessToken)) throw new Error('Изменение этого поля запрещено.');
+  if (!canEditDocumentField_(fieldConfig, adminAccessToken, authenticatedIdentity)) throw new Error('Изменение этого поля запрещено.');
 
   const rule = EDIT_CONFIG.rules[fieldConfig.rule];
   if (!rule) throw new Error('Для поля не найдено правило проверки.');
@@ -2017,7 +2157,6 @@ function runFieldOnSaveAction_(fieldConfig, sheet, header, rowIndex, historyTime
  * @returns {{ok:boolean}}
  */
 function updateResultCell(login, password, snils, columnName, value, adminAccessToken = '') {
-  const validation = validateEditableFieldValue_(columnName, value, adminAccessToken);
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
   if (!sheet) throw new Error('Лист с результатами не найден.');
 
@@ -2042,19 +2181,29 @@ function updateResultCell(login, password, snils, columnName, value, adminAccess
     const rowPassword = formatAuthPasswordValue_(passwords[i][0]).trim();
     if (rowLogin !== normalizedLogin || rowPassword !== String(password || '').trim()) continue;
 
-    const rowSnils = normalizeSnils(snilsValues[i][0]);
+    const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
     if (rowSnils && (!normalizedSnils || rowSnils !== normalizedSnils)) continue;
 
-    const rowIndex = i + 2;
+    const authenticatedIdentity = {
+      fio: formatCellValue(logins[i][0]).trim(),
+      birthDate: rowPassword,
+      snils: rowSnils
+    };
+    const validation = validateEditableFieldValue_(
+      columnName, value, adminAccessToken, authenticatedIdentity
+    );
 
+    const rowIndex = i + 2;
     const cell = sheet.getRange(rowIndex, targetCol + 1);
     const oldValue = formatCellValue(cell.getValue()).trim();
     const identityChanged = Boolean(validation.fieldConfig.isIdentityField && oldValue !== validation.value);
     const historyTimestamp = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, `${CONFIG.DATE_FORMAT} HH:mm:ss`);
     const changed = setValueWithSiteEditNote_(cell, validation.value, historyTimestamp, {
-  isDate: validation.rule.special === 'date'
-});
-    const onSaveChanged = changed ? runFieldOnSaveAction_(validation.fieldConfig, sheet, header, rowIndex, historyTimestamp) : false;
+      isDate: validation.rule.special === 'date'
+    });
+    const onSaveChanged = changed
+      ? runFieldOnSaveAction_(validation.fieldConfig, sheet, header, rowIndex, historyTimestamp)
+      : false;
 
     const response = { ok: true, identityChanged: changed && identityChanged, changed, onSaveChanged };
     if (identityChanged && changed) {
@@ -2225,7 +2374,7 @@ function ensureYandexDiskFolder_(path, token) {
  */
 function uploadAttachmentToYandexDisk_(blob, userFolderName, fileName, fileBytes) {
   const token = getYandexDiskOAuthToken_();
-  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи');
+  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи ДБВv6');
   const userFolder = sanitizeYandexDiskPathPart_(userFolderName);
   const safeFileName = sanitizeYandexDiskPathPart_(fileName);
   const userPath = rootPath + '/' + userFolder;
@@ -2384,7 +2533,7 @@ function moveYandexAttachmentToTrash_(filePath) {
  */
 function testYandexDiskConnection() {
   const token = getYandexDiskOAuthToken_();
-  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи');
+  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи ДБВv6');
   ensureYandexDiskFolder_(rootPath, token);
   const rootCache = CacheService.getScriptCache();
   const rootCacheKey = 'YANDEX_DISK_ROOT_' + Utilities.base64EncodeWebSafe(rootPath).replace(/=+$/g, '');
@@ -2406,31 +2555,57 @@ function testYandexDiskConnection() {
  * Метки служебного блока в примечании FILE-ячейки.
  * В примечании также остаётся обычная история изменений, созданная сайтом.
  */
-const ATTACHMENT_STORAGE_NOTE_START = '[DBVv5_ATTACHMENT_STORAGE_V1]';
-const ATTACHMENT_STORAGE_NOTE_END = '[/DBVv5_ATTACHMENT_STORAGE_V1]';
+const ATTACHMENT_STORAGE_NOTE_START = '[DBVv6_ATTACHMENT_STORAGE_V1]';
+const ATTACHMENT_STORAGE_NOTE_END = '[/DBVv6_ATTACHMENT_STORAGE_V1]';
+const LEGACY_ATTACHMENT_STORAGE_NOTE_START = '[DBVv5_ATTACHMENT_STORAGE_V1]';
+const LEGACY_ATTACHMENT_STORAGE_NOTE_END = '[/DBVv5_ATTACHMENT_STORAGE_V1]';
 
-/** Извлекает машинные ссылки из служебного блока примечания. */
+/**
+ * Находит служебный блок ссылок в примечании ячейки.
+ * Чтение поддерживает копию таблицы v5; новые записи сохраняются только в формате v6.
+ */
+function findAttachmentStorageBlockInNote_(note) {
+  const text = String(note || '');
+  const formats = [
+    { startMarker: ATTACHMENT_STORAGE_NOTE_START, endMarker: ATTACHMENT_STORAGE_NOTE_END },
+    { startMarker: LEGACY_ATTACHMENT_STORAGE_NOTE_START, endMarker: LEGACY_ATTACHMENT_STORAGE_NOTE_END }
+  ];
+
+  for (const format of formats) {
+    const start = text.indexOf(format.startMarker);
+    if (start < 0) continue;
+
+    const contentStart = start + format.startMarker.length;
+    const end = text.indexOf(format.endMarker, contentStart);
+    if (end < 0) continue;
+
+    return {
+      start,
+      contentStart,
+      end,
+      endWithMarker: end + format.endMarker.length
+    };
+  }
+
+  return null;
+}
+
+/** Извлекает машинные ссылки из служебного блока примечания v5 или v6. */
 function extractAttachmentStorageValueFromNote_(note) {
   const text = String(note || '');
-  const start = text.indexOf(ATTACHMENT_STORAGE_NOTE_START);
-  if (start < 0) return '';
-  const contentStart = start + ATTACHMENT_STORAGE_NOTE_START.length;
-  const end = text.indexOf(ATTACHMENT_STORAGE_NOTE_END, contentStart);
-  if (end < 0) return '';
-  return text.slice(contentStart, end).trim();
+  const block = findAttachmentStorageBlockInNote_(text);
+  return block ? text.slice(block.contentStart, block.end).trim() : '';
 }
 
 /** Убирает только служебный блок ссылок, не затрагивая историю изменений в примечании. */
 function removeAttachmentStorageBlockFromNote_(note) {
   const text = String(note || '');
-  const start = text.indexOf(ATTACHMENT_STORAGE_NOTE_START);
-  if (start < 0) return text.trim();
-  const contentStart = start + ATTACHMENT_STORAGE_NOTE_START.length;
-  const end = text.indexOf(ATTACHMENT_STORAGE_NOTE_END, contentStart);
-  if (end < 0) return text.trim();
-  const before = text.slice(0, start);
-  const after = text.slice(end + ATTACHMENT_STORAGE_NOTE_END.length);
-  return (before + '\n' + after).replace(/^\s+|\s+$/g, '').replace(/\n{3,}/g, '\n\n');
+  const block = findAttachmentStorageBlockInNote_(text);
+  if (!block) return text.trim();
+
+  const before = text.slice(0, block.start);
+  const after = text.slice(block.endWithMarker);
+  return (before + '\\n' + after).replace(/^\\s+|\\s+$/g, '').replace(/\\n{3,}/g, '\\n\\n');
 }
 
 /**
@@ -2704,6 +2879,45 @@ function updateAttachmentUploadCopies_(requestId, copies, login, password, snils
  * Выполняет одну операцию загрузки. Повтор с тем же requestId либо вернёт
  * готовый результат первой операции, либо сообщит, что она ещё выполняется.
  */
+/**
+ * Преобразует Base64-вложение статической оболочки в Apps Script Blob.
+ * Старый вызов с уже готовым attachmentFile из HTML-формы остаётся без изменений.
+ * @param {Object} payload
+ * @returns {Object}
+ */
+function materializeAttachmentUploadPayload_(payload) {
+  const source = payload || {};
+  const existingFile = source.attachmentFile;
+  if (existingFile && typeof existingFile.getBytes === 'function') return source;
+  if (typeof source.attachmentFileBase64 !== 'string') return source;
+
+  const base64 = source.attachmentFileBase64.trim();
+  const fileName = String(source.attachmentFileName || '').trim();
+  const mimeType = String(source.attachmentFileMimeType || 'application/octet-stream').trim()
+    || 'application/octet-stream';
+  if (!base64 || !fileName) {
+    throw new Error('Не удалось получить имя или содержимое выбранного файла.');
+  }
+
+  let bytes;
+  try {
+    bytes = Utilities.base64Decode(base64);
+  } catch (error) {
+    throw new Error('Не удалось восстановить содержимое файла: ' +
+      String(error && error.message || error || 'ошибка Base64'));
+  }
+  if (!bytes || !bytes.length) throw new Error('Выбранный файл пуст.');
+
+  const result = Object.assign({}, source, {
+    attachmentFile: Utilities.newBlob(bytes, mimeType, fileName)
+  });
+  // Не держим рядом вторую, Base64-кодированную копию файла при записи в хранилища.
+  delete result.attachmentFileBase64;
+  delete result.attachmentFileName;
+  delete result.attachmentFileMimeType;
+  return result;
+}
+
 function uploadDocumentAttachment(formData) {
   const payload = formData || {};
   if (!findAuthenticatedResultRowForAccess_(payload.login, payload.password, payload.snils)) {
@@ -2712,8 +2926,12 @@ function uploadDocumentAttachment(formData) {
 
   const requestId = String(payload.uploadRequestId || '').trim();
 
-  // Совместимость с вызовами старого интерфейса без идентификатора операции.
-  if (!requestId) return uploadDocumentAttachmentInternal_(payload);
+  // Совместимость со старой страницей: готовый Blob из HTML-формы
+  // продолжает обрабатываться без изменений. Статическая оболочка передаёт
+  // обычный объект с Base64, который преобразуется в Blob только после авторизации.
+  if (!requestId) {
+    return uploadDocumentAttachmentInternal_(materializeAttachmentUploadPayload_(payload));
+  }
 
   const request = beginAttachmentUploadRequest_(requestId, payload.login, payload.password, payload.snils);
   if (request.status === 'complete') return request.result;
@@ -2722,7 +2940,8 @@ function uploadDocumentAttachment(formData) {
 
   const cache = CacheService.getScriptCache();
   try {
-    const result = uploadDocumentAttachmentInternal_(payload);
+    const uploadPayload = materializeAttachmentUploadPayload_(payload);
+    const result = uploadDocumentAttachmentInternal_(uploadPayload);
     try {
       cache.put(request.key, JSON.stringify({ status: 'complete', result }), 21600);
     } catch (cacheError) {
@@ -2750,18 +2969,19 @@ function uploadDocumentAttachment(formData) {
 
 function uploadDocumentAttachmentInternal_(formData) {
   const totalStartedAt = Date.now();
+  const attachmentsFolderUrl = String(DOCUMENTS_CONFIG.attachmentsFolderUrl || '').trim();
+  if (!attachmentsFolderUrl) {
+    throw new Error('В ДБВv6 ещё не настроена папка Google Drive для прикреплённых файлов.');
+  }
   const payload = formData || {};
   const columnName = String(payload.columnName || '');
   const fieldConfig = getDocumentFieldConfig_(columnName);
-  if (!fieldConfig || fieldConfig.rule !== 'FILE' || !canEditDocumentField_(fieldConfig, payload.adminAccessToken)) {
+  if (!fieldConfig || fieldConfig.rule !== 'FILE') {
     throw new Error('Для этого поля прикрепление файла не настроено.');
   }
 
   const file = payload.attachmentFile;
   if (!file || typeof file.getBytes !== 'function') throw new Error('Выберите файл для загрузки.');
-  const fileBytes = file.getBytes();
-  if (!fileBytes.length) throw new Error('Выберите файл для загрузки.');
-  Logger.log(`[ATTACHMENT][UPLOAD] Размер файла: ${fileBytes.length} байт`);
 
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
   if (!sheet) throw new Error('Лист с результатами не найден.');
@@ -2783,7 +3003,22 @@ function uploadDocumentAttachmentInternal_(formData) {
 
   const rowIndex = authenticatedRow.rowIndex;
   const row = authenticatedRow.row;
-    const targetCell = sheet.getRange(rowIndex, targetCol + 1);
+  const authCols = getAuthColumnIndexes(header);
+  const snilsCol = getSnilsColumnIndex(header);
+  const authenticatedIdentity = {
+    fio: formatCellValue(row[authCols.loginCol]).trim(),
+    birthDate: formatAuthPasswordValue_(row[authCols.passCol]).trim(),
+    snils: snilsCol >= 0 ? normalizeSnils(row[snilsCol]) : ''
+  };
+  if (!canEditDocumentField_(fieldConfig, payload.adminAccessToken, authenticatedIdentity)) {
+    throw new Error('Для этого поля прикрепление файла не настроено.');
+  }
+
+  const fileBytes = file.getBytes();
+  if (!fileBytes.length) throw new Error('Выберите файл для загрузки.');
+  Logger.log(`[ATTACHMENT][UPLOAD] Размер файла: ${fileBytes.length} байт`);
+
+  const targetCell = sheet.getRange(rowIndex, targetCol + 1);
     const previousStorageValue = getAttachmentStorageValueFromCell_(targetCell);
     const folderName = renderAttachmentTemplate_(DOCUMENTS_CONFIG.userFolder, header, row);
     const fileTemplate = fieldConfig.file;
@@ -2796,7 +3031,7 @@ function uploadDocumentAttachmentInternal_(formData) {
     const finalFileName = fileBaseName + extension;
     const googleFolderStartedAt = Date.now();
     const destinationFolder = getOrCreateUserAttachmentsFolder_(
-      DriveApp.getFolderById(extractGoogleResourceId_(DOCUMENTS_CONFIG.attachmentsFolderUrl)),
+      DriveApp.getFolderById(extractGoogleResourceId_(attachmentsFolderUrl)),
       folderName
     );
     logAttachmentStage_('UPLOAD', 'Поиск папки пользователя на Google Диске', googleFolderStartedAt);
@@ -2982,14 +3217,15 @@ function getDocumentAttachmentContent(login, password, snils, columnName) {
  */
 
 function getFieldSuggestions(login, password, snils, columnName, adminAccessToken = '') {
-  if (!findAuthenticatedResultRowForAccess_(login, password, snils)) {
+  const authenticatedRow = findAuthenticatedResultRowForAccess_(login, password, snils);
+  if (!authenticatedRow) {
     throw new Error('Для загрузки подсказок необходимо выполнить вход.');
   }
 
   const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig || fieldConfig.rule !== 'SUGGEST_TEXT') return [];
-  if (fieldConfig.editable === 'admin' && !verifyAdminAccessToken_(adminAccessToken)) {
-    throw new Error('Нет административного права для получения подсказок этого поля.');
+  if (!canEditDocumentField_(fieldConfig, adminAccessToken, authenticatedRow)) {
+    throw new Error('Нет права для получения подсказок этого поля.');
   }
 
   const suggestions = fieldConfig.suggestions;

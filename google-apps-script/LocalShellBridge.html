@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ДБВv5 — серверный мост</title>
+</head>
+<body>
+<script>
+  (function () {
+    'use strict';
+
+    const ALLOWED_PARENT_ORIGIN = 'https://vld02.github.io';
+    const CHANNEL = 'DBV6_STATIC_SHELL_BRIDGE';
+    const BRIDGE_NONCE = '<?= BRIDGE_NONCE ?>';
+    const ACTIVE_REQUESTS = new Set();
+
+    // Только эти серверные методы доступны внешней статической оболочке.
+    // Каждая функция вызывает конкретный метод через google.script.run.
+    const SERVER_METHODS = Object.freeze({
+      checkLogin: (runner, args) => runner.checkLogin(...args),
+      loadAthleteDirectoryForClient: (runner, args) => runner.loadAthleteDirectoryForClient(...args),
+      logPageOpen: (runner, args) => runner.logPageOpen(...args),
+      logAuthAttempt: (runner, args) => runner.logAuthAttempt(...args),
+      updateSessionLogIp: (runner, args) => runner.updateSessionLogIp(...args),
+      logUserAction: (runner, args) => runner.logUserAction(...args),
+      logSessionResult: (runner, args) => runner.logSessionResult(...args),
+      logLocalData: (runner, args) => runner.logLocalData(...args),
+      logSectionVisit: (runner, args) => runner.logSectionVisit(...args),
+      getFieldSuggestions: (runner, args) => runner.getFieldSuggestions(...args),
+      getDocumentAttachmentContent: (runner, args) => runner.getDocumentAttachmentContent(...args),
+      getAttachmentUploadRequestStatus: (runner, args) => runner.getAttachmentUploadRequestStatus(...args),
+      updateResultCell: (runner, args) => runner.updateResultCell(...args),
+      getTrainingHistory: (runner, args) => runner.getTrainingHistory(...args),
+      findNames: (runner, args) => runner.findNames(...args),
+      uploadDocumentAttachment: (runner, args) => runner.uploadDocumentAttachment(...args)
+    });
+
+    function send(message) {
+      window.top.postMessage(
+        Object.assign({ channel: CHANNEL, nonce: BRIDGE_NONCE }, message),
+        ALLOWED_PARENT_ORIGIN
+      );
+    }
+
+    function getErrorMessage(error) {
+      return error && error.message ? String(error.message) : String(error || 'Неизвестная ошибка Apps Script.');
+    }
+
+    function sendError(requestId, error) {
+      send({
+        type: 'error',
+        requestId: requestId,
+        name: error && error.name ? String(error.name) : 'Error',
+        error: getErrorMessage(error)
+      });
+    }
+
+
+    function runServerCall(message) {
+      const requestId = message.requestId;
+      if (typeof requestId !== 'string' ||
+          !/^[A-Za-z0-9_-]{1,120}$/.test(requestId)) return;
+
+      if (ACTIVE_REQUESTS.has(requestId)) {
+        sendError(requestId, new Error('Повторный requestId уже используется.'));
+        return;
+      }
+
+      // Google Apps Script имеет лимит одновременных вызовов на iframe.
+      // Проверяем его и на серверной стороне: клиентский timeout не означает,
+      // что уже запущенная серверная операция действительно остановилась.
+      if (ACTIVE_REQUESTS.size >= 10) {
+        sendError(requestId, new Error('Превышен лимит одновременных запросов Apps Script. Повторите действие позже.'));
+        return;
+      }
+
+      if (typeof message.method !== 'string' ||
+          !Object.prototype.hasOwnProperty.call(SERVER_METHODS, message.method)) {
+        sendError(requestId, new Error('Серверный метод не разрешён для статической оболочки.'));
+        return;
+      }
+
+      const args = message.args;
+      const isUpload = message.method === 'uploadDocumentAttachment';
+      if (!Array.isArray(args) || args.length > 12 || (isUpload && args.length !== 1)) {
+        sendError(requestId, new Error('Некорректный набор аргументов серверного вызова.'));
+        return;
+      }
+
+      ACTIVE_REQUESTS.add(requestId);
+      let finished = false;
+
+      const cleanup = function () {
+        if (finished) return;
+        finished = true;
+        ACTIVE_REQUESTS.delete(requestId);
+      };
+
+      const runner = google.script.run
+        .withSuccessHandler(function (result) {
+          cleanup();
+          send({ type: 'result', requestId: requestId, result: result });
+        })
+        .withFailureHandler(function (error) {
+          cleanup();
+          sendError(requestId, error);
+        });
+
+      try {
+        SERVER_METHODS[message.method](runner, args);
+      } catch (error) {
+        cleanup();
+        sendError(requestId, error);
+      }
+    }
+
+    window.addEventListener('message', function (event) {
+      if (event.source !== window.top) return;
+      if (event.origin !== ALLOWED_PARENT_ORIGIN) return;
+
+      const message = event.data;
+      if (!message || message.channel !== CHANNEL || message.nonce !== BRIDGE_NONCE || message.type !== 'call') return;
+
+      runServerCall(message);
+    });
+
+    send({ type: 'ready' });
+  })();
+</script>
+</body>
+</html>

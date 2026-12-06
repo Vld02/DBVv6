@@ -5,7 +5,7 @@
  *************************************************/
 
 // Ссылка на иконку сайта:
-const WEBAPP_FAVICON_URL = 'https://raw.githubusercontent.com/Vld02/DBVv6/refs/heads/main/512.ico';
+const WEBAPP_FAVICON_URL = 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/512.ico';
 
 // Основные настройки сайта:
 const CONFIG = Object.freeze({
@@ -50,13 +50,13 @@ const APP_CONFIG = Object.freeze({
   // Ссылки на иконки сайта:
   ICON_URLS: Object.freeze({
     // Иконка 32×32:
-    icon32: 'https://raw.githubusercontent.com/Vld02/DBVv6/refs/heads/main/32.png',
+    icon32: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/32.png',
     // Иконка 72×72:
-    icon72: 'https://raw.githubusercontent.com/Vld02/DBVv6/refs/heads/main/72.png',
+    icon72: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/72.png',
     // Иконка 192×192:
-    icon192: 'https://raw.githubusercontent.com/Vld02/DBVv6/refs/heads/main/192.png',
+    icon192: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/192.png',
     // Иконка 512×512:
-    icon512: 'https://raw.githubusercontent.com/Vld02/DBVv6/refs/heads/main/512.png'
+    icon512: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/512.png'
   }),
   // Названия разделов сайта:
   SECTION_NAMES: Object.freeze({

@@ -1,0 +1,108 @@
+name: Publish DBVv6 static shell
+
+on:
+  push:
+    branches:
+      - main
+      - setup/dbv6-folder-layout
+      - setup/dbv6-folder-layout-clean
+    paths:
+      - 'github/static-shell/**'
+      - 'github/assets/**'
+      - 'google-apps-script/**'
+      - '.github/scripts/static-shell-local-first.test.cjs'
+      - '.github/workflows/pages-static-shell.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dbv6-static-shell-pages
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      apps_script_configured: ${{ steps.endpoint.outputs.ready }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Check whether the DBVv6 Apps Script endpoint is configured
+        id: endpoint
+        shell: bash
+        run: |
+          if grep -Eq "^  const APPS_SCRIPT_URL = 'https://script\\.google\\.com/macros/s/[^']+/exec';" github/static-shell/bootstrap.js; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check client JavaScript syntax
+        run: |
+          node --check github/static-shell/client-config.js
+          node --check github/static-shell/bootstrap.js
+          node --check github/static-shell/bridge-client.js
+          node --check github/static-shell/app.js
+          node --check github/static-shell/sw.js
+
+      - name: Run static shell and bridge tests
+        run: node --test .github/scripts/static-shell-local-first.test.cjs
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && needs.validate.outputs.apps_script_configured == 'true'
+    needs: validate
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
+
+      - name: Prepare Pages site
+        run: |
+          mkdir -p site/static-shell
+          cp -R github/static-shell/. site/static-shell/
+          touch site/.nojekyll
+          cat > site/index.html <<'EOF'
+          <!doctype html>
+          <html lang="ru">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="theme-color" content="#179bcf">
+            <title>ДБВv6</title>
+          </head>
+          <body>
+            <main>
+              <h1>ДБВv6</h1>
+              <p><a href="./static-shell/">Открыть приложение</a></p>
+            </main>
+          </body>
+          </html>
+          EOF
+          test -f site/index.html
+          test -f site/static-shell/index.html
+          test -f site/static-shell/client-config.js
+          test -f site/static-shell/bootstrap.js
+          test -f site/static-shell/bridge-client.js
+          test -f site/static-shell/app.js
+          test -f site/static-shell/sw.js
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - setup/dbv6-folder-layout
+      - setup/dbv6-folder-layout-clean
     paths:
       - 'github/static-shell/**'
       - 'github/assets/**'

@@ -7,6 +7,7 @@ on:
       - setup/dbv6-folder-layout
       - setup/dbv6-folder-layout-clean
       - setup/dbv6-root-pages-url
+      - 'feature/**'
     paths:
       - 'github/static-shell/**'
       - 'github/assets/**'

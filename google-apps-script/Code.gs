@@ -2557,29 +2557,55 @@ function testYandexDiskConnection() {
  */
 const ATTACHMENT_STORAGE_NOTE_START = '[DBVv6_ATTACHMENT_STORAGE_V1]';
 const ATTACHMENT_STORAGE_NOTE_END = '[/DBVv6_ATTACHMENT_STORAGE_V1]';
+const LEGACY_ATTACHMENT_STORAGE_NOTE_START = '[DBVv5_ATTACHMENT_STORAGE_V1]';
+const LEGACY_ATTACHMENT_STORAGE_NOTE_END = '[/DBVv5_ATTACHMENT_STORAGE_V1]';
 
-/** Извлекает машинные ссылки из служебного блока примечания. */
+/**
+ * Находит служебный блок ссылок в примечании ячейки.
+ * Чтение поддерживает копию таблицы v5; новые записи сохраняются только в формате v6.
+ */
+function findAttachmentStorageBlockInNote_(note) {
+  const text = String(note || '');
+  const formats = [
+    { startMarker: ATTACHMENT_STORAGE_NOTE_START, endMarker: ATTACHMENT_STORAGE_NOTE_END },
+    { startMarker: LEGACY_ATTACHMENT_STORAGE_NOTE_START, endMarker: LEGACY_ATTACHMENT_STORAGE_NOTE_END }
+  ];
+
+  for (const format of formats) {
+    const start = text.indexOf(format.startMarker);
+    if (start < 0) continue;
+
+    const contentStart = start + format.startMarker.length;
+    const end = text.indexOf(format.endMarker, contentStart);
+    if (end < 0) continue;
+
+    return {
+      start,
+      contentStart,
+      end,
+      endWithMarker: end + format.endMarker.length
+    };
+  }
+
+  return null;
+}
+
+/** Извлекает машинные ссылки из служебного блока примечания v5 или v6. */
 function extractAttachmentStorageValueFromNote_(note) {
   const text = String(note || '');
-  const start = text.indexOf(ATTACHMENT_STORAGE_NOTE_START);
-  if (start < 0) return '';
-  const contentStart = start + ATTACHMENT_STORAGE_NOTE_START.length;
-  const end = text.indexOf(ATTACHMENT_STORAGE_NOTE_END, contentStart);
-  if (end < 0) return '';
-  return text.slice(contentStart, end).trim();
+  const block = findAttachmentStorageBlockInNote_(text);
+  return block ? text.slice(block.contentStart, block.end).trim() : '';
 }
 
 /** Убирает только служебный блок ссылок, не затрагивая историю изменений в примечании. */
 function removeAttachmentStorageBlockFromNote_(note) {
   const text = String(note || '');
-  const start = text.indexOf(ATTACHMENT_STORAGE_NOTE_START);
-  if (start < 0) return text.trim();
-  const contentStart = start + ATTACHMENT_STORAGE_NOTE_START.length;
-  const end = text.indexOf(ATTACHMENT_STORAGE_NOTE_END, contentStart);
-  if (end < 0) return text.trim();
-  const before = text.slice(0, start);
-  const after = text.slice(end + ATTACHMENT_STORAGE_NOTE_END.length);
-  return (before + '\n' + after).replace(/^\s+|\s+$/g, '').replace(/\n{3,}/g, '\n\n');
+  const block = findAttachmentStorageBlockInNote_(text);
+  if (!block) return text.trim();
+
+  const before = text.slice(0, block.start);
+  const after = text.slice(block.endWithMarker);
+  return (before + '\\n' + after).replace(/^\\s+|\\s+$/g, '').replace(/\\n{3,}/g, '\\n\\n');
 }
 
 /**

@@ -6,7 +6,7 @@ const TRAINING_CONFIG = Object.freeze({
   spreadsheetUrl: '',
 
   // Название листа с заполненными тренировками:
-  responseSheetName: 'ОтветыV6',
+  responseSheetName: 'ОтветыV5',
 
   // Заголовки столбцов на листе с тренировками:
   headers: Object.freeze({

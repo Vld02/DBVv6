@@ -182,11 +182,10 @@ function doGet(e) {
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   }
 
-  // Любой обычный запрос страницы показывает уведомление о новом адресе.
+  // Страница статическая: отдаём HTML напрямую, без обработки шаблона.
   return HtmlService
-    .createTemplateFromFile('NewDomainNotice')
-    .evaluate()
-    .setTitle(APP_CONFIG.APP_TITLE + ' — новый адрес')
+    .createHtmlOutputFromFile('NewDomainNotice')
+    .setTitle('Новый адрес приложения')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 

@@ -3,11 +3,11 @@
  *************************************************/
 const DOCUMENTS_CONFIG = Object.freeze({
   // Ссылка на корневую папку для прикрепляемых файлов:
-  attachmentsFolderUrl: 'https://drive.google.com/drive/folders/1AyjWNspWbBVswPdrSy0M-JEbvZBzsjq1',
+  attachmentsFolderUrl: '',
   // Название столбца, куда записывать дату обновления информации о школе:
   schoolInfoUpdatedHeader: 'Дата обн. инф. о школе (С)',
   // Корень хранилища Яндекс Диска внутри закрытой папки приложения (права cloud_api:disk.app_folder).
-  yandexDisk: Object.freeze({ folderRoot: 'app:/Пользователи' }),
+  yandexDisk: Object.freeze({ folderRoot: 'app:/Пользователи ДБВv6' }),
   // Название папки пользователя:
   userFolder: Object.freeze({
     template: '{Фамилия Имя Отчество (С)} - {Дата рождения (С)} - {Год набора (С)}'
@@ -229,7 +229,7 @@ const EDIT_CONFIG = Object.freeze({
       required: false,
       isIdentityField: false,
       description: 'Фотография спортсмена для документов.',
-      image: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/%D0%A4%D0%BE%D1%82%D0%BE%20(%D0%A1).png',
+      image: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/%D0%A4%D0%BE%D1%82%D0%BE%20(%D0%A1).png',
       instruction: 'Фотография должна соответствовать образцу:\n\n— формат — 35 × 45 мм;\n— расстояние от верхнего края фотографии до макушки — 5 ± 1 мм;\n— высота головы — не более 36 мм.\n\nСнимок должен быть анфас: голова прямо, лицо по центру, взгляд направлен в объектив. Фон — светлый и однотонный.',
       file: Object.freeze({ template: 'Фото - {Фамилия Имя Отчество (С)}' })
     },

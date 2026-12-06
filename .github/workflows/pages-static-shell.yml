@@ -6,9 +6,11 @@ on:
       - main
       - setup/dbv6-folder-layout
       - setup/dbv6-folder-layout-clean
+      - setup/dbv6-root-pages-url
     paths:
       - 'github/static-shell/**'
       - 'github/assets/**'
+      - 'github/legacy-static-shell-sw.js'
       - 'google-apps-script/**'
       - '.github/scripts/static-shell-local-first.test.cjs'
       - '.github/workflows/pages-static-shell.yml'
@@ -47,6 +49,7 @@ jobs:
           node --check github/static-shell/bridge-client.js
           node --check github/static-shell/app.js
           node --check github/static-shell/sw.js
+          node --check github/legacy-static-shell-sw.js
 
       - name: Run static shell and bridge tests
         run: node --test .github/scripts/static-shell-local-first.test.cjs
@@ -70,32 +73,38 @@ jobs:
 
       - name: Prepare Pages site
         run: |
-          mkdir -p site/static-shell
-          cp -R github/static-shell/. site/static-shell/
+          mkdir -p site
+          cp -R github/static-shell/. site/
           touch site/.nojekyll
-          cat > site/index.html <<'EOF'
+
+          # Старый адрес оставляем как переход на корневой адрес приложения.
+          mkdir -p site/static-shell
+          cat > site/static-shell/index.html <<'EOF'
           <!doctype html>
           <html lang="ru">
           <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <meta name="theme-color" content="#179bcf">
-            <title>ДБВv6</title>
+            <meta http-equiv="refresh" content="0;url=../">
+            <title>Переход к ДБВv6</title>
           </head>
           <body>
-            <main>
-              <h1>ДБВv6</h1>
-              <p><a href="./static-shell/">Открыть приложение</a></p>
-            </main>
+            <p><a href="../">Открыть ДБВv6</a></p>
+            <script>location.replace('../');</script>
           </body>
           </html>
           EOF
+
+          # Обновляем старую регистрацию Service Worker и переводим старый адрес на корень проекта.
+          cp github/legacy-static-shell-sw.js site/static-shell/sw.js
+
           test -f site/index.html
+          test -f site/client-config.js
+          test -f site/bootstrap.js
+          test -f site/bridge-client.js
+          test -f site/app.js
+          test -f site/sw.js
           test -f site/static-shell/index.html
-          test -f site/static-shell/client-config.js
-          test -f site/static-shell/bootstrap.js
-          test -f site/static-shell/bridge-client.js
-          test -f site/static-shell/app.js
           test -f site/static-shell/sw.js
 
       - name: Upload Pages artifact

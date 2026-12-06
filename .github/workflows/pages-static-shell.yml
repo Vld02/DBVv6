@@ -14,6 +14,16 @@ on:
       - 'google-apps-script/**'
       - '.github/scripts/static-shell-local-first.test.cjs'
       - '.github/workflows/pages-static-shell.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'github/static-shell/**'
+      - 'github/assets/**'
+      - 'github/legacy-static-shell-sw.js'
+      - 'google-apps-script/**'
+      - '.github/scripts/static-shell-local-first.test.cjs'
+      - '.github/workflows/pages-static-shell.yml'
   workflow_dispatch:
 
 permissions:

@@ -3,7 +3,7 @@
  *************************************************/
 const TRAINING_CONFIG = Object.freeze({
   // Ссылка на таблицу с тренировками:
-  spreadsheetUrl: '',
+  spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/1K1TtjIL2retzFoXBlQaePKbeKIEkMZZedZX-Ans4VjY/edit?usp=sharing',
 
   // Название листа с заполненными тренировками:
   responseSheetName: 'ОтветыV5',
@@ -102,10 +102,10 @@ const TRAINING_CONFIG = Object.freeze({
     urls: Object.freeze({
 
       // Ссылка на таблицу посещаемости, которую открывают пользователи сайта:
-      attendanceTable: '',
+      attendanceTable: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQAnNOAevcu7f79FGp8ol6XHXki2BUa_zXnujvbk-g3EzvQBXkVqFuK-SKMTfDHhMlRikuu220nf77D/pubhtml?gid=866330013&single=true&widget=true&headers=false',
 
       // Ссылка на форму, через которую пользователь отмечает тренировку:
-      attendanceForm: ''
+      attendanceForm: 'https://docs.google.com/forms/d/e/1FAIpQLSdGwQQhPaY3wXjT90TX2daQx7U-mjnfkoL_7VZ9nJ8NUqbKtw/viewform?entry.286976530'
     }),
 
     // Настройки отображения элементов раздела посещаемости и тренировок:

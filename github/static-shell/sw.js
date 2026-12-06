@@ -49,7 +49,7 @@ self.addEventListener('fetch', event => {
       (url.pathname === LEGACY_SHELL_PATH_WITHOUT_SLASH ||
        url.pathname.startsWith(LEGACY_SHELL_PATH))) {
     event.respondWith(Promise.resolve(
-      Response.redirect(new URL('../', self.registration.scope).href, 302)
+      Response.redirect(new URL('./', self.registration.scope).href, 302)
     ));
     return;
   }

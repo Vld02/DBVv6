@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APPS_SCRIPT_URL = ''; // Заполнить после развёртывания отдельного Apps Script ДБВv6.
+  const APPS_SCRIPT_URL = ''; // Заполнить URL Web App существующего проекта после переноса исходников.
   const PUBLIC_CONFIG_STORAGE_KEY = 'dbv6StaticShellPublicConfigV1';
   const STORAGE = {
     savedLogin: 'dbv6_savedLogin',

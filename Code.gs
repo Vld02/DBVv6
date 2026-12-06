@@ -881,7 +881,7 @@ function createAthleteDirectoryAccessToken_(adminFio) {
  */
 function getAdminAccessTokenSecret_() {
   const properties = PropertiesService.getScriptProperties();
-  const propertyKey = 'DBV5_ADMIN_ACCESS_TOKEN_SECRET_V1';
+  const propertyKey = 'DBV6_ADMIN_ACCESS_TOKEN_SECRET_V1';
   let secret = properties.getProperty(propertyKey);
   if (secret) return secret;
 

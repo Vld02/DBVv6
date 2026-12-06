@@ -866,14 +866,14 @@ test('обычное открытие Apps Script показывает увед�
   assert.equal(env.frameMode, 'ALLOWALL');
 });
 
-test('прежний интерфейс Apps Script остаётся доступен через view=legacy', () => {
+test('старый параметр legacy больше не открывает прежний интерфейс', () => {
   const env = createWebAppEntryEnvironment();
   env.invoke({ view: 'legacy' });
 
-  assert.equal(env.requestedTemplate, 'index');
-  assert.equal(env.pageTitle, 'ДБВv6');
-  assert.deepEqual(env.metaTags, [['viewport', 'width=device-width, initial-scale=1']]);
-  assert.equal(env.faviconUrl, 'https://example.test/favicon.png');
+  assert.equal(env.requestedTemplate, 'NewDomainNotice');
+  assert.equal(env.pageTitle, 'ДБВv6 — новый адрес');
+  assert.equal(env.frameMode, 'ALLOWALL');
+  assert.equal(env.faviconUrl, null);
 });
 
 test('маршрут публичной конфигурации не попадает на уведомление', () => {

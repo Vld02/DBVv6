@@ -182,32 +182,12 @@ function doGet(e) {
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   }
 
-  // Обычное открытие /exec показывает уведомление о новом адресе.
-  // Прежний интерфейс сохранён для совместимости и отката по ?view=legacy.
-  if (params.view !== 'legacy') {
-    return HtmlService
-      .createTemplateFromFile('NewDomainNotice')
-      .evaluate()
-      .setTitle(APP_CONFIG.APP_TITLE + ' — новый адрес')
-      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
-  }
-
-  // Старый интерфейс оставлен доступным отдельно; серверная логика не меняется.
-  let output = HtmlService
-    .createTemplateFromFile('index')
+  // Любой обычный запрос страницы показывает уведомление о новом адресе.
+  return HtmlService
+    .createTemplateFromFile('NewDomainNotice')
     .evaluate()
-    .setTitle(APP_CONFIG.APP_TITLE)
-    // HtmlService добавляет метатеги в итоговую страницу Web App.
-    // Это гарантирует CSS-ширину viewport устройства, а не виртуальные ~980 px.
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setTitle(APP_CONFIG.APP_TITLE + ' — новый адрес')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
-
-  // setFaviconUrl не принимает data:image/...;base64. Нужен только публичный HTTPS URL.
-  if (/^https:\/\//i.test(WEBAPP_FAVICON_URL)) {
-    output = output.setFaviconUrl(WEBAPP_FAVICON_URL);
-  }
-
-  return output;
 }
 
 /**

@@ -18,7 +18,8 @@
 2. Для файлов с совпадающими именами замени содержимое кодом из этой папки.
 3. Добавь HTML-файл `LocalShellBridge` с содержимым `LocalShellBridge.html`.
 4. Добавь HTML-файл `NewDomainNotice` с содержимым `NewDomainNotice.html`.
-5. Сохрани проект и обнови версию существующего Web App-развёртывания.
+5. Удали из проекта Apps Script прежний HTML-файл `index`: он больше не используется. Не удаляй `github/static-shell/index.html` — это основной интерфейс приложения на GitHub Pages.
+6. Сохрани проект и обнови версию существующего Web App-развёртывания.
 
 Обычное открытие ссылки `/exec` показывает уведомление с переходом на GitHub Pages: `https://vld02.github.io/DBVv6/`. Служебные маршруты `?view=publicConfig` и `?view=localShellBridge` продолжают работать отдельно. Отдельной HTML-страницы интерфейса в Apps Script больше нет.
 

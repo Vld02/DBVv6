@@ -47,7 +47,7 @@
     }
 
     if (isValidPublicConfig(fallback)) return fallback;
-    throw new Error('Не найдена локальная конфигурация интерфейса ДБВv5.');
+    throw new Error('Не найдена локальная конфигурация интерфейса ДБВv6.');
   }
 
   function applyPublicConfigToDocument(config) {
@@ -56,7 +56,7 @@
 
     window.APP_PUBLIC_CONFIG = app;
     window.CLIENT_CONFIG = client;
-    document.title = app.title || 'ДБВv5';
+    document.title = app.title || 'ДБВv6';
 
     const themeMeta = document.getElementById('appThemeColor');
     if (themeMeta && app.themeColor) themeMeta.content = app.themeColor;

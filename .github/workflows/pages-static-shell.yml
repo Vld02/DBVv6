@@ -6,6 +6,7 @@ on:
       - main
       - setup/dbv6-folder-layout
       - setup/dbv6-folder-layout-clean
+      - setup/dbv6-root-pages-url
     paths:
       - 'github/static-shell/**'
       - 'github/assets/**'
@@ -70,32 +71,62 @@ jobs:
 
       - name: Prepare Pages site
         run: |
-          mkdir -p site/static-shell
-          cp -R github/static-shell/. site/static-shell/
+          mkdir -p site
+          cp -R github/static-shell/. site/
           touch site/.nojekyll
-          cat > site/index.html <<'EOF'
+
+          # Старый адрес оставляем как переход на корневой адрес приложения.
+          mkdir -p site/static-shell
+          cat > site/static-shell/index.html <<'EOF'
           <!doctype html>
           <html lang="ru">
           <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <meta name="theme-color" content="#179bcf">
-            <title>ДБВv6</title>
+            <meta http-equiv="refresh" content="0;url=../">
+            <title>Переход к ДБВv6</title>
           </head>
           <body>
-            <main>
-              <h1>ДБВv6</h1>
-              <p><a href="./static-shell/">Открыть приложение</a></p>
-            </main>
+            <p><a href="../">Открыть ДБВv6</a></p>
+            <script>location.replace('../');</script>
           </body>
           </html>
           EOF
+
+          # Обновляем старый Service Worker: удаляем прежний кэш и перенаправляем старые переходы.
+          cat > site/static-shell/sw.js <<'EOF'
+          const LEGACY_CACHE_PREFIX = 'dbv6-static-shell-';
+
+          self.addEventListener('install', event => {
+            event.waitUntil(self.skipWaiting());
+          });
+
+          self.addEventListener('activate', event => {
+            event.waitUntil((async () => {
+              const cacheNames = await caches.keys();
+              await Promise.all(cacheNames
+                .filter(name => name.startsWith(LEGACY_CACHE_PREFIX))
+                .map(name => caches.delete(name)));
+              await self.registration.unregister();
+              await self.clients.claim();
+            })());
+          });
+
+          self.addEventListener('fetch', event => {
+            if (event.request.method !== 'GET' || event.request.mode !== 'navigate') return;
+            event.respondWith(Promise.resolve(
+              Response.redirect(new URL('../', self.registration.scope).href, 302)
+            ));
+          });
+          EOF
+
           test -f site/index.html
+          test -f site/client-config.js
+          test -f site/bootstrap.js
+          test -f site/bridge-client.js
+          test -f site/app.js
+          test -f site/sw.js
           test -f site/static-shell/index.html
-          test -f site/static-shell/client-config.js
-          test -f site/static-shell/bootstrap.js
-          test -f site/static-shell/bridge-client.js
-          test -f site/static-shell/app.js
           test -f site/static-shell/sw.js
 
       - name: Upload Pages artifact

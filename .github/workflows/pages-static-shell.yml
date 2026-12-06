@@ -23,9 +23,21 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    outputs:
+      apps_script_configured: ${{ steps.endpoint.outputs.ready }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Check whether the DBVv6 Apps Script endpoint is configured
+        id: endpoint
+        shell: bash
+        run: |
+          if grep -Eq "^  const APPS_SCRIPT_URL = 'https://script\\.google\\.com/macros/s/[^']+/exec';" github/static-shell/bootstrap.js; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Check client JavaScript syntax
         run: |
@@ -39,7 +51,7 @@ jobs:
         run: node --test .github/scripts/static-shell-local-first.test.cjs
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.validate.outputs.apps_script_configured == 'true'
     needs: validate
     permissions:
       pages: write

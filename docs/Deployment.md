@@ -25,7 +25,7 @@
 
 ## Подключение GitHub Pages
 
-После первого развёртывания скопируй URL Web App и внеси его в переменную `APPS_SCRIPT_URL` файла `github/static-shell/bootstrap.js`. Изменение в `main` запускает GitHub Actions: workflow выполняет синтаксические проверки и тесты, затем публикует каталог `github/static-shell/` на GitHub Pages.
+После первого развёртывания скопируй URL Web App и внеси его в переменную `APPS_SCRIPT_URL` файла `github/static-shell/bootstrap.js`. GitHub Actions запускает синтаксические проверки и тесты на `main` и в рабочей ветке переноса. Публикация GitHub Pages выполняется только из `main` и только если workflow обнаружил непустой URL Web App вида `https://script.google.com/macros/s/.../exec`. Пока URL пуст, проверка кода выполняется, но текущая публикация Pages не заменяется.
 
 ## Важное замечание о ранее прикреплённых файлах
 

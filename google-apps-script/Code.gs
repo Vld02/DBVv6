@@ -203,7 +203,7 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 
   // setFaviconUrl не принимает data:image/...;base64. Нужен только публичный HTTPS URL.
-  if (/^https:///i.test(WEBAPP_FAVICON_URL)) {
+  if (/^https:\/\//i.test(WEBAPP_FAVICON_URL)) {
     output = output.setFaviconUrl(WEBAPP_FAVICON_URL);
   }
 

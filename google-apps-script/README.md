@@ -8,7 +8,7 @@
 - `ConfigTraining.gs` — посещаемость, форма и таблица ответов.
 - `TechnicalConfig.gs` — внутренние ключи кэша и локальных данных.
 - `index.html` — интерфейс HTML Service.
-- `LocalShellBridge.html` — iframe-мост между GitHub Pages и Apps Script.
+- `LocalShellBridge.html` — iframe-мост между GitHub Pages и Apps Script.\n- `NewDomainNotice.html` — уведомление о новом адресе при открытии `/exec`.
 
 ## Перенос в Google Apps Script
 

@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#179bcf">
+  <title>ДБВv6 — новый адрес</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Arial, Helvetica, sans-serif;
+      background: #f3f6f8;
+      color: #202a31;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-width: 280px;
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background:
+        radial-gradient(circle at 15% 10%, rgba(23, 155, 207, 0.09), transparent 34rem),
+        #f3f6f8;
+    }
+
+    .notice {
+      width: min(100%, 560px);
+      padding: clamp(28px, 6vw, 48px);
+      border: 1px solid #e0e7eb;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 16px 48px rgba(27, 52, 66, 0.09);
+    }
+
+    .eyebrow {
+      margin: 0 0 18px;
+      color: #1685ad;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      color: #1d2b33;
+      font-size: clamp(1.7rem, 5vw, 2.25rem);
+      line-height: 1.18;
+      font-weight: 700;
+    }
+
+    .description {
+      margin: 18px 0 28px;
+      color: #53636c;
+      font-size: 1rem;
+      line-height: 1.6;
+    }
+
+    .action {
+      display: inline-flex;
+      min-height: 48px;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 0 22px;
+      border-radius: 9px;
+      background: #168db9;
+      color: #fff;
+      font-size: 0.98rem;
+      font-weight: 700;
+      text-decoration: none;
+      transition: background 120ms ease, transform 120ms ease;
+    }
+
+    .action:hover { background: #10769d; }
+    .action:active { transform: translateY(1px); }
+    .action:focus-visible {
+      outline: 3px solid rgba(22, 141, 185, 0.28);
+      outline-offset: 3px;
+    }
+
+    .address-label {
+      margin: 25px 0 7px;
+      color: #78868d;
+      font-size: 0.82rem;
+    }
+
+    .address {
+      display: inline-block;
+      color: #167da3;
+      font-size: 0.95rem;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .footnote {
+      margin: 28px 0 0;
+      padding-top: 20px;
+      border-top: 1px solid #edf0f2;
+      color: #6b797f;
+      font-size: 0.86rem;
+      line-height: 1.55;
+    }
+
+    @media (max-width: 420px) {
+      body { padding: 14px; }
+      .notice { border-radius: 14px; }
+      .action { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main class="notice">
+    <p class="eyebrow">ДБВv6 · новый адрес</p>
+    <h1>У приложения новый адрес</h1>
+    <p class="description">
+      Мы перенесли интерфейс ДБВv6 на новый адрес. Для дальнейшей работы откройте приложение по новой ссылке.
+    </p>
+
+    <a class="action" href="https://vld02.github.io/DBVv6/" target="_top" rel="noopener">
+      Открыть приложение <span aria-hidden="true">→</span>
+    </a>
+
+    <p class="address-label">Новый адрес приложения</p>
+    <a class="address" href="https://vld02.github.io/DBVv6/" target="_top" rel="noopener">
+      https://vld02.github.io/DBVv6/
+    </a>
+
+    <p class="footnote">
+      Google Apps Script продолжает обеспечивать работу серверной части и обработку данных.
+      Сохраните новый адрес в закладках.
+    </p>
+  </main>
+</body>
+</html>

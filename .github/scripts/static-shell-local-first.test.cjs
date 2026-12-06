@@ -803,7 +803,7 @@ test('repeated offline and online events do not create parallel connection attem
 function createWebAppEntryEnvironment() {
   const source = read('google-apps-script/Code.gs');
   const start = source.indexOf('function doGet(e) {');
-  const endMarker = '\\n}\\n\\n/**\\n * Возвращает HTML-контент файла.';
+  const endMarker = '\n}\n\n/**\n * Возвращает HTML-контент файла.';
   const end = source.indexOf(endMarker, start);
   assert.ok(start >= 0 && end >= 0, 'Code.gs должен содержать одну точку входа doGet');
 
@@ -916,6 +916,6 @@ test('уведомление содержит переход на новый а�
   const notice = read('google-apps-script/NewDomainNotice.html');
 
   assert.match(notice, /У приложения новый адрес/);
-  assert.match(notice, /href="https:\\/\\/vld02\\.github\\.io\\/DBVv6\\/"/);
+  assert.ok(notice.includes('href="https://vld02.github.io/DBVv6/"'));
   assert.match(notice, /target="_top"/);
 });

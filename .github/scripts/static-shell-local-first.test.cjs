@@ -920,5 +920,7 @@ test('уведомление содержит переход на новый а�
   assert.ok(notice.includes('href="https://vld02.github.io/DBVv6/"'));
   assert.match(notice, />Перейти<\/a>/);
   assert.match(notice, /target="_top"/);
-  assert.doesNotMatch(notice, /Сохраните|Google Apps Script продолжает|Новый адрес приложения<\\/p>/);
+  assert.equal(notice.includes('Сохраните'), false);
+  assert.equal(notice.includes('Google Apps Script продолжает'), false);
+  assert.equal(notice.includes('Новый адрес приложения</p>'), false);
 });

@@ -11,6 +11,8 @@ const SHELL_PATHS = new Set(
   SHELL_URLS.map(path => new URL(path, self.registration.scope).pathname)
 );
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
+const LEGACY_SHELL_PATH = new URL('./static-shell/', self.registration.scope).pathname;
+const LEGACY_SHELL_PATH_WITHOUT_SLASH = LEGACY_SHELL_PATH.replace(/\/$/, '');
 const SHELL_INDEX_URL = new URL('./index.html', self.registration.scope).href;
 const SHELL_INDEX_PATH = new URL(SHELL_INDEX_URL).pathname;
 
@@ -43,6 +45,15 @@ self.addEventListener('fetch', event => {
 
   // Навигацию к оболочке обрабатываем до проверки обычных asset-путей:
   // браузер может открыть GitHub Pages URL как со завершающим "/", так и без него.
+  if (request.mode === 'navigate' &&
+      (url.pathname === LEGACY_SHELL_PATH_WITHOUT_SLASH ||
+       url.pathname.startsWith(LEGACY_SHELL_PATH))) {
+    event.respondWith(Promise.resolve(
+      Response.redirect(new URL('../', self.registration.scope).href, 302)
+    ));
+    return;
+  }
+
   if (request.mode === 'navigate' &&
       url.pathname.startsWith(scopeUrl.pathname)) {
     event.respondWith(

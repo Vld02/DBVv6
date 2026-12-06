@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APPS_SCRIPT_URL = ''; // Заполнить URL Web App существующего проекта после переноса исходников.
+  const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxOAtF_2KzTs-0ped_0eipE7QjDt7Na4QNGcBafdslQVDNcQFcmw_A3ykHQhKlRwvN1tQ/exec';
   const PUBLIC_CONFIG_STORAGE_KEY = 'dbv6StaticShellPublicConfigV1';
   const STORAGE = {
     savedLogin: 'dbv6_savedLogin',

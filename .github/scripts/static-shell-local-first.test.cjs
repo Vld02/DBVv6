@@ -808,6 +808,7 @@ function createWebAppEntryEnvironment() {
   assert.ok(start >= 0 && end >= 0, 'Code.gs должен содержать одну точку входа doGet');
 
   let requestedTemplate = null;
+  let requestedHtmlFile = null;
   let pageTitle = null;
   let frameMode = null;
   let faviconUrl = null;
@@ -825,6 +826,10 @@ function createWebAppEntryEnvironment() {
     WEBAPP_FAVICON_URL: 'https://example.test/favicon.png',
     HtmlService: {
       XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' },
+      createHtmlOutputFromFile(name) {
+        requestedHtmlFile = name;
+        return output;
+      },
       createTemplateFromFile(name) {
         requestedTemplate = name;
         const template = {
@@ -849,6 +854,7 @@ function createWebAppEntryEnvironment() {
   return {
     invoke: parameters => context.doGet({ parameter: parameters || {} }),
     get requestedTemplate() { return requestedTemplate; },
+    get requestedHtmlFile() { return requestedHtmlFile; },
     get pageTitle() { return pageTitle; },
     get frameMode() { return frameMode; },
     get faviconUrl() { return faviconUrl; },
@@ -861,8 +867,9 @@ test('обычное открытие Apps Script показывает увед�
   const env = createWebAppEntryEnvironment();
   env.invoke({});
 
-  assert.equal(env.requestedTemplate, 'NewDomainNotice');
-  assert.equal(env.pageTitle, 'ДБВv6 — новый адрес');
+  assert.equal(env.requestedHtmlFile, 'NewDomainNotice');
+  assert.equal(env.requestedTemplate, null, 'статическое уведомление не должно обрабатываться как шаблон');
+  assert.equal(env.pageTitle, 'Новый адрес приложения');
   assert.equal(env.frameMode, 'ALLOWALL');
 });
 
@@ -870,8 +877,9 @@ test('старый параметр legacy больше не открывает 
   const env = createWebAppEntryEnvironment();
   env.invoke({ view: 'legacy' });
 
-  assert.equal(env.requestedTemplate, 'NewDomainNotice');
-  assert.equal(env.pageTitle, 'ДБВv6 — новый адрес');
+  assert.equal(env.requestedHtmlFile, 'NewDomainNotice');
+  assert.equal(env.requestedTemplate, null, 'статическое уведомление не должно обрабатываться как шаблон');
+  assert.equal(env.pageTitle, 'Новый адрес приложения');
   assert.equal(env.frameMode, 'ALLOWALL');
   assert.equal(env.faviconUrl, null);
 });

@@ -10,7 +10,7 @@ const WEBAPP_FAVICON_URL = 'https://raw.githubusercontent.com/Vld02/DBVv6/refs/h
 // Основные настройки сайта:
 const CONFIG = Object.freeze({
   // Ссылка на основную таблицу Google Sheets:
-  SPREADSHEET_URL: 'https://docs.google.com/spreadsheets/d/1PITVXQ48g0hwtx4YSWB7OOy37zvujj9hhts-7eGR1aQ/edit',
+  SPREADSHEET_URL: 'https://docs.google.com/spreadsheets/d/1-TCrnFVy6mFtbGcYgLPrUKfgorYSMSCJDhKNF22p4Ro/edit?gid=482109265#gid=482109265',
   // Название листа с персональными данными:
   RESULT_SHEET_NAME: 'Результат',
   // Название листа журнала входов на сайт:
@@ -44,7 +44,7 @@ const CONFIG = Object.freeze({
 // Настройки приложения:
 const APP_CONFIG = Object.freeze({
   // Название сайта:
-  APP_TITLE: 'ДБВv5',
+  APP_TITLE: 'ДБВv6',
   // Цвет темы сайта:
   THEME_COLOR: '#179bcf',
   // Ссылки на иконки сайта:
@@ -61,11 +61,11 @@ const APP_CONFIG = Object.freeze({
   // Названия разделов сайта:
   SECTION_NAMES: Object.freeze({
     // Раздел документов:
-    docs: 'ДБВv5 Документы',
+    docs: 'ДБВv6 Документы',
     // Раздел посещаемости:
-    attendance: 'ДБВv5 Посещаемость',
+    attendance: 'ДБВv6 Посещаемость',
     // Раздел снаряжения:
-    gear: 'ДБВv5 Снаряжение'
+    gear: 'ДБВv6 Снаряжение'
   })
 });
 
@@ -103,12 +103,12 @@ const LOG_COLUMNS = LOG_CONFIG.COLUMNS;
 const GENERAL_CLIENT_CONFIG = Object.freeze({
   // Уникальные ключи для сохранения данных сайта в браузере:
   storageKeys: Object.freeze({
-    savedLogin: 'savedLogin',
-    savedDate: 'savedDate',
-    savedSnils: 'savedSnils',
-    documentAthletes: 'documentAthletesV1',
-    isLoggedIn: 'isLoggedIn',
-    activeTab: 'activeTab'
+    savedLogin: 'dbv6_savedLogin',
+    savedDate: 'dbv6_savedDate',
+    savedSnils: 'dbv6_savedSnils',
+    documentAthletes: 'dbv6_documentAthletesV1',
+    isLoggedIn: 'dbv6_isLoggedIn',
+    activeTab: 'dbv6_activeTab'
   }),
   // Сроки хранения локальных данных (не в миллисекундах).
   storageRetention: Object.freeze({

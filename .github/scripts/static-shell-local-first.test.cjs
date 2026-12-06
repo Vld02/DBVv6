@@ -915,7 +915,10 @@ test('iframe bridge по-прежнему отклоняет некоррект�
 test('уведомление содержит переход на новый адрес в верхнем окне браузера', () => {
   const notice = read('google-apps-script/NewDomainNotice.html');
 
-  assert.match(notice, /У приложения новый адрес/);
+  assert.match(notice, /Новый адрес приложения/);
+  assert.match(notice, /Для продолжения работы перейдите по новой ссылке/);
   assert.ok(notice.includes('href="https://vld02.github.io/DBVv6/"'));
+  assert.match(notice, />Перейти<\/a>/);
   assert.match(notice, /target="_top"/);
+  assert.doesNotMatch(notice, /Сохраните|Google Apps Script продолжает|Новый адрес приложения<\\/p>/);
 });

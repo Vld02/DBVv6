@@ -613,7 +613,7 @@ function createBootstrapEnvironment() {
   const window = {
     DBV6_STATIC_CONFIG: {
       version: 1,
-      app: { title: 'ДБВv5', themeColor: '#179bcf', iconUrls: {}, sectionNames: {} },
+      app: { title: 'ДБВv6', themeColor: '#179bcf', iconUrls: {}, sectionNames: {} },
       client: {
         storageKeys: {},
         timings: {},
@@ -670,7 +670,11 @@ function createBootstrapEnvironment() {
     console
   };
 
-  vm.runInNewContext(read('github/static-shell/bootstrap.js'), context, {
+  const bootstrapSource = read('github/static-shell/bootstrap.js').replace(
+    "const APPS_SCRIPT_URL = '';",
+    "const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/test/exec';"
+  );
+  vm.runInNewContext(bootstrapSource, context, {
     filename: 'github/static-shell/bootstrap.js'
   });
 

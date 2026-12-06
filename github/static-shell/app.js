@@ -4490,6 +4490,10 @@
   trainingViewTableBtn.addEventListener('click', () => setTrainingView('table'));
   trainingSyncButton.addEventListener('click', () => {
     if (trainingState.view === 'table') {
+      if (!TRAINING_SHEET_URL) {
+        showToast('Таблица ответов на тренировки ДБВv6 ещё не подключена.', 'warning');
+        return;
+      }
       window.open(TRAINING_SHEET_URL, '_blank', 'noopener');
       return;
     }
@@ -4619,12 +4623,12 @@
 
   // История тренировок запрашивается повторно после восстановления bridge.
   // Если первый запрос ещё ожидает handshake, второй не создаётся.
-  window.addEventListener('dbv5:bridge-connected', () => {
+  window.addEventListener('dbv6:bridge-connected', () => {
     if (trainingState.syncState !== 'loading') {
       loadTrainingHistory(true);
     }
   });
-  if (window.DBV5Bridge && window.DBV5Bridge.isConnected() &&
+  if (window.DBV6Bridge && window.DBV6Bridge.isConnected() &&
       trainingState.syncState !== 'loading') {
     loadTrainingHistory(true);
   }
@@ -4656,6 +4660,11 @@
 
     if (hasUnselectedRows) {
       showAttendanceNotice('Выберите все ФИО');
+      return;
+    }
+
+    if (!CLIENT_CONFIG.urls.attendanceForm) {
+      showAttendanceNotice('Форма посещаемости ДБВv6 ещё не подключена.');
       return;
     }
 

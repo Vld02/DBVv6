@@ -97,8 +97,8 @@ function createBridgeEnvironment() {
     clearTimeout
   };
 
-  vm.runInNewContext(read('static-shell/bridge-client.js'), context, {
-    filename: 'static-shell/bridge-client.js'
+  vm.runInNewContext(read('github/static-shell/bridge-client.js'), context, {
+    filename: 'github/static-shell/bridge-client.js'
   });
 
   return {
@@ -161,7 +161,7 @@ function createServiceWorkerEnvironment() {
   };
   const self = {
     location: { origin: 'https://vld02.github.io' },
-    registration: { scope: 'https://vld02.github.io/-v5/static-shell/' },
+    registration: { scope: 'https://vld02.github.io/DBVv6/static-shell/' },
     clients: {
       claim() {
         clientsClaimed = true;
@@ -199,8 +199,8 @@ function createServiceWorkerEnvironment() {
     }
   };
 
-  vm.runInNewContext(read('static-shell/sw.js'), context, {
-    filename: 'static-shell/sw.js'
+  vm.runInNewContext(read('github/static-shell/sw.js'), context, {
+    filename: 'github/static-shell/sw.js'
   });
 
   return {
@@ -240,7 +240,7 @@ test('service worker caches only the exact static shell files', async () => {
   const env = createServiceWorkerEnvironment();
   await env.install();
 
-  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv5-static-shell-v11']);
+  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv6-static-shell-v1']);
   assert.deepEqual(Array.from(env.cachedAssets), [
     './index.html',
     './client-config.js',
@@ -251,29 +251,29 @@ test('service worker caches only the exact static shell files', async () => {
   ]);
 
   const trailingSlashNavigationHandled = await env.fetchRequest(
-    'https://vld02.github.io/-v5/static-shell/',
+    'https://vld02.github.io/DBVv6/static-shell/',
     'navigate'
   );
   const indexNavigationHandled = await env.fetchRequest(
-    'https://vld02.github.io/-v5/static-shell/index.html',
+    'https://vld02.github.io/DBVv6/static-shell/index.html',
     'navigate'
   );
   const queryNavigationHandled = await env.fetchRequest(
-    'https://vld02.github.io/-v5/static-shell/?source=shortcut',
+    'https://vld02.github.io/DBVv6/static-shell/?source=shortcut',
     'navigate'
   );
   const nestedNavigationHandled = await env.fetchRequest(
-    'https://vld02.github.io/-v5/static-shell/unknown-route',
+    'https://vld02.github.io/DBVv6/static-shell/unknown-route',
     'navigate'
   );
   const shellAssetHandled = await env.fetchRequest(
-    'https://vld02.github.io/-v5/static-shell/app.js'
+    'https://vld02.github.io/DBVv6/static-shell/app.js'
   );
   const unknownSameOriginHandled = await env.fetchRequest(
-    'https://vld02.github.io/-v5/static-shell/user-data.json'
+    'https://vld02.github.io/DBVv6/static-shell/user-data.json'
   );
   const queryUrlHandled = await env.fetchRequest(
-    'https://vld02.github.io/-v5/static-shell/app.js?user=example'
+    'https://vld02.github.io/DBVv6/static-shell/app.js?user=example'
   );
   const appsScriptHandled = await env.fetchRequest(
     'https://script.google.com/macros/s/test/exec?view=publicConfig'
@@ -282,7 +282,7 @@ test('service worker caches only the exact static shell files', async () => {
   assert.equal(trailingSlashNavigationHandled, true);
   assert.equal(indexNavigationHandled, true);
   assert.ok(
-    env.matchedCacheUrls.includes('https://vld02.github.io/-v5/static-shell/index.html'),
+    env.matchedCacheUrls.includes('https://vld02.github.io/DBVv6/static-shell/index.html'),
     'navigation must read the precached index.html regardless of the address format'
   );
   assert.equal(queryNavigationHandled, true, 'query navigation must still load the cached shell without caching the query URL');
@@ -297,15 +297,15 @@ test('service worker caches only the exact static shell files', async () => {
 test('service worker activation removes stale shell caches and claims clients', async () => {
   const env = createServiceWorkerEnvironment();
   await env.activate([
-    'dbv5-static-shell-v10',
-    'dbv5-static-shell-v11',
-    'dbv5-static-shell-v12',
+    'dbv6-static-shell-v0',
+    'dbv6-static-shell-v1',
+    'dbv6-static-shell-v2',
     'unrelated-cache'
   ]);
 
   assert.deepEqual(Array.from(env.deletedCaches), [
-    'dbv5-static-shell-v10',
-    'dbv5-static-shell-v12'
+    'dbv6-static-shell-v0',
+    'dbv6-static-shell-v2'
   ]);
   assert.equal(env.clientsClaimed, true);
 });
@@ -313,7 +313,7 @@ test('service worker activation removes stale shell caches and claims clients', 
 test('bridge queues a server call until iframe handshake and routes its response', async () => {
   const env = createBridgeEnvironment();
   const source = env.createSource();
-  const connected = env.window.DBV5Bridge.connect(
+  const connected = env.window.DBV6Bridge.connect(
     'https://script.google.com/macros/s/test-deployment/exec'
   );
 
@@ -331,14 +331,14 @@ test('bridge queues a server call until iframe handshake and routes its response
     origin: 'https://script.google.com',
     source,
     data: {
-      channel: 'DBV5_STATIC_SHELL_BRIDGE',
+      channel: 'DBV6_STATIC_SHELL_BRIDGE',
       type: 'ready',
       nonce
     }
   });
 
   await connected;
-  assert.equal(env.window.DBV5Bridge.isConnected(), true);
+  assert.equal(env.window.DBV6Bridge.isConnected(), true);
   assert.equal(env.postedMessages.length, 1);
 
   const sent = env.postedMessages[0];
@@ -349,7 +349,7 @@ test('bridge queues a server call until iframe handshake and routes its response
     origin: 'https://script.google.com',
     source,
     data: {
-      channel: 'DBV5_STATIC_SHELL_BRIDGE',
+      channel: 'DBV6_STATIC_SHELL_BRIDGE',
       type: 'result',
       nonce,
       requestId: sent.message.requestId,
@@ -368,11 +368,11 @@ test('bridge reconnect signal fires on a missing server response without replayi
   let disconnectedEvents = 0;
   const failures = [];
 
-  env.window.addEventListener('dbv5:bridge-disconnected', () => {
+  env.window.addEventListener('dbv6:bridge-disconnected', () => {
     disconnectedEvents += 1;
   });
 
-  const connected = env.window.DBV5Bridge.connect(
+  const connected = env.window.DBV6Bridge.connect(
     'https://script.google.com/macros/s/test-deployment/exec'
   );
   const nonce = new URL(env.iframe.src).searchParams.get('bridgeNonce');
@@ -381,7 +381,7 @@ test('bridge reconnect signal fires on a missing server response without replayi
     origin: 'https://script.google.com',
     source,
     data: {
-      channel: 'DBV5_STATIC_SHELL_BRIDGE',
+      channel: 'DBV6_STATIC_SHELL_BRIDGE',
       type: 'ready',
       nonce
     }
@@ -401,7 +401,7 @@ test('bridge reconnect signal fires on a missing server response without replayi
   assert.equal(failures.length, 1, 'the ambiguous operation must fail once');
   assert.match(failures[0].message, /Операции не повторяются автоматически/);
   assert.equal(env.postedMessages.length, 1, 'the operation must not be replayed');
-  assert.equal(env.window.DBV5Bridge.isConnected(), false);
+  assert.equal(env.window.DBV6Bridge.isConnected(), false);
   assert.equal(disconnectedEvents, 1, 'bootstrap must receive a reconnect signal');
 });
 
@@ -451,7 +451,7 @@ test('bridge rejects queued operations when the handshake times out', async () =
     }
   };
 
-  vm.runInNewContext(read('static-shell/bridge-client.js'), {
+  vm.runInNewContext(read('github/static-shell/bridge-client.js'), {
     window: fakeWindow,
     document: fakeDocument,
     URL,
@@ -473,9 +473,9 @@ test('bridge rejects queued operations when the handshake times out', async () =
     FileReader: class FileReader {},
     CustomEvent: class CustomEvent { constructor(type) { this.type = type; } },
     console
-  }, { filename: 'static-shell/bridge-client.js' });
+  }, { filename: 'github/static-shell/bridge-client.js' });
 
-  const connected = fakeWindow.DBV5Bridge.connect(
+  const connected = fakeWindow.DBV6Bridge.connect(
     'https://script.google.com/macros/s/test-deployment/exec'
   );
   const connectionOutcome = connected.then(
@@ -499,7 +499,7 @@ test('bridge rejects queued operations when the handshake times out', async () =
   assert.equal(iframe.isConnected, false);
   assert.equal(failures.length, 1);
   assert.match(failures[0].message, /Failed to fetch/);
-  assert.equal(fakeWindow.DBV5Bridge.isConnected(), false);
+  assert.equal(fakeWindow.DBV6Bridge.isConnected(), false);
 });
 
 function createBootstrapEnvironment() {
@@ -611,7 +611,7 @@ function createBootstrapEnvironment() {
   };
 
   const window = {
-    DBV5_STATIC_CONFIG: {
+    DBV6_STATIC_CONFIG: {
       version: 1,
       app: { title: 'ДБВv5', themeColor: '#179bcf', iconUrls: {}, sectionNames: {} },
       client: {
@@ -623,7 +623,7 @@ function createBootstrapEnvironment() {
         documentSections: { groups: {} }
       }
     },
-    DBV5Bridge: bridge,
+    DBV6Bridge: bridge,
     matchMedia: () => ({ matches: true, addEventListener() {} }),
     setTimeout: setFakeTimeout,
     clearTimeout: clearFakeTimeout,
@@ -670,8 +670,8 @@ function createBootstrapEnvironment() {
     console
   };
 
-  vm.runInNewContext(read('static-shell/bootstrap.js'), context, {
-    filename: 'static-shell/bootstrap.js'
+  vm.runInNewContext(read('github/static-shell/bootstrap.js'), context, {
+    filename: 'github/static-shell/bootstrap.js'
   });
 
   return {

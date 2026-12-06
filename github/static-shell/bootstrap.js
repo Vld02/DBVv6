@@ -1,12 +1,12 @@
 (() => {
   'use strict';
 
-  const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyePbAF-70-BUer5OepEgclPHfAS2MCrpgt4o7o0pY8JsM86SYEzI23X0UzH_tTQ8w/exec';
-  const PUBLIC_CONFIG_STORAGE_KEY = 'dbv5StaticShellPublicConfigV1';
+  const APPS_SCRIPT_URL = ''; // Заполнить после развёртывания отдельного Apps Script ДБВv6.
+  const PUBLIC_CONFIG_STORAGE_KEY = 'dbv6StaticShellPublicConfigV1';
   const STORAGE = {
-    savedLogin: 'savedLogin',
-    savedDate: 'savedDate',
-    savedSnils: 'savedSnils'
+    savedLogin: 'dbv6_savedLogin',
+    savedDate: 'dbv6_savedDate',
+    savedSnils: 'dbv6_savedSnils'
   };
 
   const dom = {
@@ -36,7 +36,7 @@
   }
 
   function readStartupConfig() {
-    const fallback = window.DBV5_STATIC_CONFIG;
+    const fallback = window.DBV6_STATIC_CONFIG;
     const cachedText = safeRead(PUBLIC_CONFIG_STORAGE_KEY);
 
     if (cachedText) {
@@ -134,7 +134,7 @@
 
   function requestPublicConfig(baseUrl) {
     return new Promise((resolve, reject) => {
-      const callbackName = '__DBV5_PUBLIC_CONFIG_' +
+      const callbackName = '__DBV6_PUBLIC_CONFIG_' +
         Date.now().toString(36) + '_' +
         Math.random().toString(36).slice(2, 10);
       let endpoint;
@@ -181,6 +181,7 @@
   }
 
   async function refreshPublicConfigCache() {
+    if (!APPS_SCRIPT_URL) return;
     try {
       const response = await requestPublicConfig(APPS_SCRIPT_URL);
       if (!response || response.ok !== true || !isValidPublicConfig(response.config)) return;
@@ -208,7 +209,7 @@
   let applicationScriptPromise = null;
 
   function loadBridgeClient() {
-    if (window.DBV5Bridge) return Promise.resolve();
+    if (window.DBV6Bridge) return Promise.resolve();
     if (bridgeClientPromise) return bridgeClientPromise;
 
     bridgeClientPromise = loadScript(
@@ -272,7 +273,7 @@
     } catch (_) {}
   }
 
-  function showConnectionError() {
+  function showConnectionError(message = 'Нет связи. Повторяем подключение…') {
     if (!dom.toastContainer) return;
 
     let toast = document.getElementById('staticShellConnectionError');
@@ -289,7 +290,7 @@
     }
 
     const text = document.getElementById('staticShellConnectionErrorText');
-    if (text) text.textContent = 'Нет связи. Повторяем подключение…';
+    if (text) text.textContent = message;
   }
 
   function removeConnectionError() {
@@ -312,7 +313,8 @@
   const MAX_RECONNECT_DELAY_MS = 30000;
 
   function scheduleReconnect(immediate = false) {
-    if (window.DBV5Bridge && window.DBV5Bridge.isConnected()) return;
+    if (!APPS_SCRIPT_URL) return;
+    if (window.DBV6Bridge && window.DBV6Bridge.isConnected()) return;
 
     if (reconnectTimer) {
       if (!immediate) return;
@@ -327,7 +329,7 @@
 
     reconnectTimer = window.setTimeout(() => {
       reconnectTimer = 0;
-      if (!window.DBV5Bridge || !window.DBV5Bridge.isConnected()) {
+      if (!window.DBV6Bridge || !window.DBV6Bridge.isConnected()) {
         connectToAppsScript();
       }
     }, delay);
@@ -342,23 +344,24 @@
   }
 
   async function connectToAppsScript() {
+    if (!APPS_SCRIPT_URL) return false;
     if (bridgeConnectionPromise) return bridgeConnectionPromise;
 
     const attempt = (async () => {
       try {
         await loadBridgeClient();
-        if (!window.DBV5Bridge) {
+        if (!window.DBV6Bridge) {
           throw new Error('Клиентский адаптер серверного моста не инициализировался.');
         }
 
-        await window.DBV5Bridge.connect(APPS_SCRIPT_URL);
+        await window.DBV6Bridge.connect(APPS_SCRIPT_URL);
         resetReconnectSchedule();
         removeConnectionError();
         refreshPublicConfigCache();
-        window.dispatchEvent(new CustomEvent('dbv5:bridge-connected'));
+        window.dispatchEvent(new CustomEvent('dbv6:bridge-connected'));
         return true;
       } catch (error) {
-        if (!window.DBV5Bridge) installUnavailableGoogleScriptRun();
+        if (!window.DBV6Bridge) installUnavailableGoogleScriptRun();
         showConnectionError();
         scheduleReconnect();
         return false;
@@ -376,9 +379,9 @@
   function registerConnectionRecovery() {
     window.addEventListener('offline', () => {
       showConnectionError();
-      if (window.DBV5Bridge) {
+      if (window.DBV6Bridge) {
         // Закрываем и готовое соединение, и незавершённый handshake.
-        window.DBV5Bridge.disconnect('браузер сообщил об отсутствии сети');
+        window.DBV6Bridge.disconnect('браузер сообщил об отсутствии сети');
       }
       scheduleReconnect();
     });
@@ -387,7 +390,7 @@
       scheduleReconnect(true);
     });
 
-    window.addEventListener('dbv5:bridge-disconnected', () => {
+    window.addEventListener('dbv6:bridge-disconnected', () => {
       showConnectionError();
       scheduleReconnect();
     });
@@ -408,6 +411,18 @@
     // Регистрируем Service Worker как можно раньше, пока загружается интерфейс.
     // Инициализация продолжает выполняться параллельно с precache.
     const serviceWorkerReady = registerServiceWorker();
+
+    if (!APPS_SCRIPT_URL) {
+      installUnavailableGoogleScriptRun();
+      showConnectionError('Сервер ДБВv6 ещё не подключён.');
+      try {
+        await loadApplicationScript();
+      } catch (error) {
+        showConnectionError(error && error.message ? error.message : String(error));
+      }
+      await serviceWorkerReady;
+      return;
+    }
 
     // Обновление публичного снимка не блокирует интерфейс и не требуется для офлайн-запуска.
     refreshPublicConfigCache();

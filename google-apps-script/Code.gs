@@ -72,7 +72,7 @@ function getClientConfigScript() {
  * @returns {GoogleAppsScript.Content.TextOutput}
  */
 function createPublicClientConfigJsonpOutput_(callback) {
-  if (!/^window\.__DBV5_PUBLIC_CONFIG_[A-Za-z0-9_]+$/.test(String(callback || ''))) {
+  if (!/^window\.__DBV6_PUBLIC_CONFIG_[A-Za-z0-9_]+$/.test(String(callback || ''))) {
     return ContentService
       .createTextOutput('/* Invalid public-config callback */')
       .setMimeType(ContentService.MimeType.JAVASCRIPT);
@@ -971,7 +971,7 @@ function createAthleteDirectoryAccessToken_(adminIdentity) {
  */
 function getAdminAccessTokenSecret_() {
   const properties = PropertiesService.getScriptProperties();
-  const propertyKey = 'DBV5_ADMIN_ACCESS_TOKEN_SECRET_V1';
+  const propertyKey = 'DBV6_ADMIN_ACCESS_TOKEN_SECRET_V1';
   let secret = properties.getProperty(propertyKey);
   if (secret) return secret;
 
@@ -1751,7 +1751,9 @@ function processInput(input, fullNames) {
  * @returns {Array<{timestamp:string,date:string,coach:string,place:string,fio:string,fioGroups:Array<{group:string,names:string[]}>}>}
  */
 function getTrainingHistory() {
-  const ss = SpreadsheetApp.openById(extractGoogleResourceId_(TRAINING_CONFIG.spreadsheetUrl));
+  const trainingSpreadsheetUrl = String(TRAINING_CONFIG.spreadsheetUrl || '').trim();
+  if (!trainingSpreadsheetUrl) return [];
+  const ss = SpreadsheetApp.openById(extractGoogleResourceId_(trainingSpreadsheetUrl));
   const sheet = ss.getSheetByName(TRAINING_CONFIG.responseSheetName);
   if (!sheet) return [];
 
@@ -2372,7 +2374,7 @@ function ensureYandexDiskFolder_(path, token) {
  */
 function uploadAttachmentToYandexDisk_(blob, userFolderName, fileName, fileBytes) {
   const token = getYandexDiskOAuthToken_();
-  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи');
+  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи ДБВv6');
   const userFolder = sanitizeYandexDiskPathPart_(userFolderName);
   const safeFileName = sanitizeYandexDiskPathPart_(fileName);
   const userPath = rootPath + '/' + userFolder;
@@ -2531,7 +2533,7 @@ function moveYandexAttachmentToTrash_(filePath) {
  */
 function testYandexDiskConnection() {
   const token = getYandexDiskOAuthToken_();
-  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи');
+  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи ДБВv6');
   ensureYandexDiskFolder_(rootPath, token);
   const rootCache = CacheService.getScriptCache();
   const rootCacheKey = 'YANDEX_DISK_ROOT_' + Utilities.base64EncodeWebSafe(rootPath).replace(/=+$/g, '');
@@ -2553,8 +2555,8 @@ function testYandexDiskConnection() {
  * Метки служебного блока в примечании FILE-ячейки.
  * В примечании также остаётся обычная история изменений, созданная сайтом.
  */
-const ATTACHMENT_STORAGE_NOTE_START = '[DBVv5_ATTACHMENT_STORAGE_V1]';
-const ATTACHMENT_STORAGE_NOTE_END = '[/DBVv5_ATTACHMENT_STORAGE_V1]';
+const ATTACHMENT_STORAGE_NOTE_START = '[DBVv6_ATTACHMENT_STORAGE_V1]';
+const ATTACHMENT_STORAGE_NOTE_END = '[/DBVv6_ATTACHMENT_STORAGE_V1]';
 
 /** Извлекает машинные ссылки из служебного блока примечания. */
 function extractAttachmentStorageValueFromNote_(note) {
@@ -2941,6 +2943,10 @@ function uploadDocumentAttachment(formData) {
 
 function uploadDocumentAttachmentInternal_(formData) {
   const totalStartedAt = Date.now();
+  const attachmentsFolderUrl = String(DOCUMENTS_CONFIG.attachmentsFolderUrl || '').trim();
+  if (!attachmentsFolderUrl) {
+    throw new Error('В ДБВv6 ещё не настроена папка Google Drive для прикреплённых файлов.');
+  }
   const payload = formData || {};
   const columnName = String(payload.columnName || '');
   const fieldConfig = getDocumentFieldConfig_(columnName);
@@ -2999,7 +3005,7 @@ function uploadDocumentAttachmentInternal_(formData) {
     const finalFileName = fileBaseName + extension;
     const googleFolderStartedAt = Date.now();
     const destinationFolder = getOrCreateUserAttachmentsFolder_(
-      DriveApp.getFolderById(extractGoogleResourceId_(DOCUMENTS_CONFIG.attachmentsFolderUrl)),
+      DriveApp.getFolderById(extractGoogleResourceId_(attachmentsFolderUrl)),
       folderName
     );
     logAttachmentStage_('UPLOAD', 'Поиск папки пользователя на Google Диске', googleFolderStartedAt);

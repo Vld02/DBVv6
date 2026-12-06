@@ -5,12 +5,12 @@
  *************************************************/
 
 // Ссылка на иконку сайта:
-const WEBAPP_FAVICON_URL = 'https://raw.githubusercontent.com/Vld02/-v5/refs/heads/main/512.ico';
+const WEBAPP_FAVICON_URL = 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/512.ico';
 
 // Основные настройки сайта:
 const CONFIG = Object.freeze({
   // Ссылка на основную таблицу Google Sheets:
-  SPREADSHEET_URL: 'https://docs.google.com/spreadsheets/d/1PITVXQ48g0hwtx4YSWB7OOy37zvujj9hhts-7eGR1aQ/edit',
+  SPREADSHEET_URL: 'https://docs.google.com/spreadsheets/d/1-TCrnFVy6mFtbGcYgLPrUKfgorYSMSCJDhKNF22p4Ro/edit?gid=482109265#gid=482109265',
   // Название листа с персональными данными:
   RESULT_SHEET_NAME: 'Результат',
   // Название листа журнала входов на сайт:
@@ -44,28 +44,28 @@ const CONFIG = Object.freeze({
 // Настройки приложения:
 const APP_CONFIG = Object.freeze({
   // Название сайта:
-  APP_TITLE: 'ДБВv5',
+  APP_TITLE: 'ДБВv6',
   // Цвет темы сайта:
   THEME_COLOR: '#179bcf',
   // Ссылки на иконки сайта:
   ICON_URLS: Object.freeze({
     // Иконка 32×32:
-    icon32: 'https://raw.githubusercontent.com/Vld02/-v5/refs/heads/main/32.png',
+    icon32: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/32.png',
     // Иконка 72×72:
-    icon72: 'https://raw.githubusercontent.com/Vld02/-v5/refs/heads/main/72.png',
+    icon72: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/72.png',
     // Иконка 192×192:
-    icon192: 'https://raw.githubusercontent.com/Vld02/-v5/refs/heads/main/192.png',
+    icon192: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/192.png',
     // Иконка 512×512:
-    icon512: 'https://raw.githubusercontent.com/Vld02/-v5/refs/heads/main/512.png'
+    icon512: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/512.png'
   }),
   // Названия разделов сайта:
   SECTION_NAMES: Object.freeze({
     // Раздел документов:
-    docs: 'ДБВv5 Документы',
+    docs: 'ДБВv6 Документы',
     // Раздел посещаемости:
-    attendance: 'ДБВv5 Посещаемость',
+    attendance: 'ДБВv6 Посещаемость',
     // Раздел снаряжения:
-    gear: 'ДБВv5 Снаряжение'
+    gear: 'ДБВv6 Снаряжение'
   })
 });
 
@@ -103,12 +103,12 @@ const LOG_COLUMNS = LOG_CONFIG.COLUMNS;
 const GENERAL_CLIENT_CONFIG = Object.freeze({
   // Уникальные ключи для сохранения данных сайта в браузере:
   storageKeys: Object.freeze({
-    savedLogin: 'savedLogin',
-    savedDate: 'savedDate',
-    savedSnils: 'savedSnils',
-    documentAthletes: 'documentAthletesV1',
-    isLoggedIn: 'isLoggedIn',
-    activeTab: 'activeTab'
+    savedLogin: 'dbv6_savedLogin',
+    savedDate: 'dbv6_savedDate',
+    savedSnils: 'dbv6_savedSnils',
+    documentAthletes: 'dbv6_documentAthletesV1',
+    isLoggedIn: 'dbv6_isLoggedIn',
+    activeTab: 'dbv6_activeTab'
   }),
   // Сроки хранения локальных данных (не в миллисекундах).
   storageRetention: Object.freeze({
@@ -125,7 +125,7 @@ const GENERAL_CLIENT_CONFIG = Object.freeze({
     // Пауза перед закрытием списка подсказок, миллисекунд:
     suggestionBlurDelayMs: 120,
     // Задержка перед возвратом увеличенного изображения справки после ухода курсора, миллисекунд:
-    fieldHelpImageResetDelayMs: 2000
+    fieldHelpImageResetDelayMs: 1000
   }),
   // Общие ссылки сайта:
   urls: Object.freeze({

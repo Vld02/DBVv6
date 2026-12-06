@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const CHANNEL = 'DBV5_STATIC_SHELL_BRIDGE';
+  const CHANNEL = 'DBV6_STATIC_SHELL_BRIDGE';
   const MAX_CONCURRENT_CALLS = 10;
   const MAX_QUEUED_CALLS = 250;
 
@@ -71,7 +71,7 @@
       return window.crypto.randomUUID();
     }
     requestCounter += 1;
-    return 'dbv5_' + Date.now().toString(36) + '_' +
+    return 'dbv6_' + Date.now().toString(36) + '_' +
       requestCounter.toString(36) + '_' + Math.random().toString(36).slice(2, 8);
   }
 
@@ -271,7 +271,7 @@
     }
     failAllPending(message || 'соединение с iframe завершено');
     if (current.frame && current.frame.isConnected) current.frame.remove();
-    window.dispatchEvent(new CustomEvent('dbv5:bridge-disconnected'));
+    window.dispatchEvent(new CustomEvent('dbv6:bridge-disconnected'));
   }
 
   function connect(baseUrl) {
@@ -452,7 +452,7 @@
     }
   });
 
-  window.DBV5Bridge = Object.freeze({
+  window.DBV6Bridge = Object.freeze({
     connect,
     disconnect,
     isConnected: () => Boolean(connection && connection.ready)

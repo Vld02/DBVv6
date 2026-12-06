@@ -5,16 +5,16 @@
  * При изменении публичной клиентской конфигурации в Config.gs / ConfigTraining.gs /
  * ConfigDocuments.gs / TechnicalConfig.gs обновляйте этот снимок.
  */
-window.DBV5_STATIC_CONFIG = {
+window.DBV6_STATIC_CONFIG = {
   version: 1,
   app: {
     title: 'ДБВv5',
     themeColor: '#179bcf',
     iconUrls: {
-      icon32: 'https://raw.githubusercontent.com/Vld02/-v5/refs/heads/main/32.png',
-      icon72: 'https://raw.githubusercontent.com/Vld02/-v5/refs/heads/main/72.png',
-      icon192: 'https://raw.githubusercontent.com/Vld02/-v5/refs/heads/main/192.png',
-      icon512: 'https://raw.githubusercontent.com/Vld02/-v5/refs/heads/main/512.png'
+      icon32: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/32.png',
+      icon72: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/72.png',
+      icon192: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/192.png',
+      icon512: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/512.png'
     },
     sectionNames: {
       docs: 'ДБВv5 Документы',
@@ -24,18 +24,18 @@ window.DBV5_STATIC_CONFIG = {
   },
   client: {
     storageKeys: {
-      savedLogin: 'savedLogin',
-      savedDate: 'savedDate',
-      savedSnils: 'savedSnils',
-      documentAthletes: 'documentAthletesV1',
-      isLoggedIn: 'isLoggedIn',
-      activeTab: 'activeTab',
-      attendanceRows: 'attendanceRowsDraftV1',
-      attendanceDraftDeleteAfter: 'attendanceDraftDeleteAfterAtV1',
-      lastSilentSync: 'lastSilentSyncAt',
-      trainingHistory: 'trainingHistoryItemsV1',
-      documentEditDrafts: 'documentEditDraftsV1',
-      trainingFillAccess: 'trainingFillAccessV1'
+      savedLogin: 'dbv6_savedLogin',
+      savedDate: 'dbv6_savedDate',
+      savedSnils: 'dbv6_savedSnils',
+      documentAthletes: 'dbv6_documentAthletesV1',
+      isLoggedIn: 'dbv6_isLoggedIn',
+      activeTab: 'dbv6_activeTab',
+      attendanceRows: 'dbv6_attendanceRowsDraftV1',
+      attendanceDraftDeleteAfter: 'dbv6_attendanceDraftDeleteAfterAtV1',
+      lastSilentSync: 'dbv6_lastSilentSyncAt',
+      trainingHistory: 'dbv6_trainingHistoryItemsV1',
+      documentEditDrafts: 'dbv6_documentEditDraftsV1',
+      trainingFillAccess: 'dbv6_trainingFillAccessV1'
     },
     storageRetention: {
       documentAthleteDirectoryMonths: 1
@@ -44,7 +44,7 @@ window.DBV5_STATIC_CONFIG = {
       toastAutoHideMs: 3500,
       authLoadingAnimationMs: 450,
       suggestionBlurDelayMs: 120,
-      fieldHelpImageResetDelayMs: 2000,
+      fieldHelpImageResetDelayMs: 1000,
       attendanceDraftTtlMs: 1800000,
       silentSyncIntervalMs: 900000,
       nameMatchDebounceMs: 400,
@@ -55,9 +55,9 @@ window.DBV5_STATIC_CONFIG = {
     },
     urls: {
       ipLookup: 'https://api.ipify.org?format=json',
-      attendanceTable: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQAnNOAevcu7f79FGp8ol6XHXki2BUa_zXnujvbk-g3EzvQBXkVqFuK-SKMTfDHhMlRikuu220nf77D/pubhtml?gid=866330013&single=true&widget=true&headers=false',
-      attendanceForm: 'https://docs.google.com/forms/d/e/1FAIpQLSdGwQQhPaY3wXjT90TX2daQx7U-mjnfkoL_7VZ9nJ8NUqbKtw/viewform?entry.286976530',
-      trainingSheet: 'https://docs.google.com/spreadsheets/d/1K1TtjIL2retzFoXBlQaePKbeKIEkMZZedZX-Ans4VjY/edit?usp=sharing'
+      attendanceTable: '',
+      attendanceForm: '',
+      trainingSheet: ''
     },
     authFields: {
       login: 'Фамилия Имя Отчество (С)',

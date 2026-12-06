@@ -3,11 +3,11 @@
  *************************************************/
 const DOCUMENTS_CONFIG = Object.freeze({
   // Ссылка на корневую папку для прикрепляемых файлов:
-  attachmentsFolderUrl: '',
+  attachmentsFolderUrl: 'https://drive.google.com/drive/folders/1AyjWNspWbBVswPdrSy0M-JEbvZBzsjq1',
   // Название столбца, куда записывать дату обновления информации о школе:
   schoolInfoUpdatedHeader: 'Дата обн. инф. о школе (С)',
   // Корень хранилища Яндекс Диска внутри закрытой папки приложения (права cloud_api:disk.app_folder).
-  yandexDisk: Object.freeze({ folderRoot: 'app:/Пользователи ДБВv6' }),
+  yandexDisk: Object.freeze({ folderRoot: 'app:/Пользователи' }),
   // Название папки пользователя:
   userFolder: Object.freeze({
     template: '{Фамилия Имя Отчество (С)} - {Дата рождения (С)} - {Год набора (С)}'

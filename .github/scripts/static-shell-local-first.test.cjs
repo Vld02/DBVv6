@@ -148,6 +148,7 @@ function createServiceWorkerEnvironment() {
   const deletedCaches = [];
   const openedCacheNames = [];
   const matchedCacheUrls = [];
+  const redirects = [];
   let existingCaches = [];
   let clientsClaimed = false;
   const cache = {
@@ -161,7 +162,7 @@ function createServiceWorkerEnvironment() {
   };
   const self = {
     location: { origin: 'https://vld02.github.io' },
-    registration: { scope: 'https://vld02.github.io/DBVv6/static-shell/' },
+    registration: { scope: 'https://vld02.github.io/DBVv6/' },
     clients: {
       claim() {
         clientsClaimed = true;
@@ -193,6 +194,12 @@ function createServiceWorkerEnvironment() {
         return Promise.resolve(true);
       }
     },
+    Response: {
+      redirect(url, status) {
+        redirects.push({ url: String(url), status });
+        return { redirected: true, url: String(url), status };
+      }
+    },
     fetch: async request => {
       fetchedUrls.push(typeof request === 'string' ? request : request.url);
       return { ok: true, clone() { return this; } };
@@ -209,6 +216,7 @@ function createServiceWorkerEnvironment() {
     deletedCaches,
     openedCacheNames,
     matchedCacheUrls,
+    redirects,
     get clientsClaimed() { return clientsClaimed; },
     async install() {
       const waits = [];
@@ -251,29 +259,33 @@ test('service worker caches only the exact static shell files', async () => {
   ]);
 
   const trailingSlashNavigationHandled = await env.fetchRequest(
-    'https://vld02.github.io/DBVv6/static-shell/',
+    'https://vld02.github.io/DBVv6/',
     'navigate'
   );
   const indexNavigationHandled = await env.fetchRequest(
-    'https://vld02.github.io/DBVv6/static-shell/index.html',
+    'https://vld02.github.io/DBVv6/index.html',
     'navigate'
   );
   const queryNavigationHandled = await env.fetchRequest(
-    'https://vld02.github.io/DBVv6/static-shell/?source=shortcut',
+    'https://vld02.github.io/DBVv6/?source=shortcut',
     'navigate'
   );
   const nestedNavigationHandled = await env.fetchRequest(
-    'https://vld02.github.io/DBVv6/static-shell/unknown-route',
+    'https://vld02.github.io/DBVv6/unknown-route',
     'navigate'
   );
   const shellAssetHandled = await env.fetchRequest(
-    'https://vld02.github.io/DBVv6/static-shell/app.js'
+    'https://vld02.github.io/DBVv6/app.js'
+  );
+  const legacyNavigationHandled = await env.fetchRequest(
+    'https://vld02.github.io/DBVv6/static-shell/',
+    'navigate'
   );
   const unknownSameOriginHandled = await env.fetchRequest(
-    'https://vld02.github.io/DBVv6/static-shell/user-data.json'
+    'https://vld02.github.io/DBVv6/user-data.json'
   );
   const queryUrlHandled = await env.fetchRequest(
-    'https://vld02.github.io/DBVv6/static-shell/app.js?user=example'
+    'https://vld02.github.io/DBVv6/app.js?user=example'
   );
   const appsScriptHandled = await env.fetchRequest(
     'https://script.google.com/macros/s/test/exec?view=publicConfig'
@@ -282,12 +294,16 @@ test('service worker caches only the exact static shell files', async () => {
   assert.equal(trailingSlashNavigationHandled, true);
   assert.equal(indexNavigationHandled, true);
   assert.ok(
-    env.matchedCacheUrls.includes('https://vld02.github.io/DBVv6/static-shell/index.html'),
+    env.matchedCacheUrls.includes('https://vld02.github.io/DBVv6/index.html'),
     'navigation must read the precached index.html regardless of the address format'
   );
   assert.equal(queryNavigationHandled, true, 'query navigation must still load the cached shell without caching the query URL');
   assert.equal(nestedNavigationHandled, true, 'navigation inside the shell scope must use the cached index');
   assert.equal(shellAssetHandled, true);
+  assert.equal(legacyNavigationHandled, true);
+  assert.deepEqual(Array.from(env.redirects), [
+    { url: 'https://vld02.github.io/DBVv6/', status: 302 }
+  ]);
   assert.equal(unknownSameOriginHandled, false);
   assert.equal(queryUrlHandled, false);
   assert.equal(appsScriptHandled, false);

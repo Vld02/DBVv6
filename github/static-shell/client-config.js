@@ -1,5 +1,5 @@
 /*
- * Публичная конфигурация интерфейса ДБВv5.
+ * Публичная конфигурация интерфейса ДБВv6.
  * Это безопасный офлайн-снимок настроек, которые сервер также отдаёт через buildPublicClientConfig_().
  * Персональные данные, закрытые идентификаторы таблиц/папок и секреты здесь не хранятся.
  * При изменении публичной клиентской конфигурации в Config.gs / ConfigTraining.gs /
@@ -8,7 +8,7 @@
 window.DBV6_STATIC_CONFIG = {
   version: 1,
   app: {
-    title: 'ДБВv5',
+    title: 'ДБВv6',
     themeColor: '#179bcf',
     iconUrls: {
       icon32: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/32.png',
@@ -17,9 +17,9 @@ window.DBV6_STATIC_CONFIG = {
       icon512: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/512.png'
     },
     sectionNames: {
-      docs: 'ДБВv5 Документы',
-      attendance: 'ДБВv5 Посещаемость',
-      gear: 'ДБВv5 Снаряжение'
+      docs: 'ДБВv6 Документы',
+      attendance: 'ДБВv6 Посещаемость',
+      gear: 'ДБВv6 Снаряжение'
     }
   },
   client: {
@@ -55,9 +55,9 @@ window.DBV6_STATIC_CONFIG = {
     },
     urls: {
       ipLookup: 'https://api.ipify.org?format=json',
-      attendanceTable: '',
-      attendanceForm: '',
-      trainingSheet: ''
+      attendanceTable: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQAnNOAevcu7f79FGp8ol6XHXki2BUa_zXnujvbk-g3EzvQBXkVqFuK-SKMTfDHhMlRikuu220nf77D/pubhtml?gid=866330013&single=true&widget=true&headers=false',
+      attendanceForm: 'https://docs.google.com/forms/d/e/1FAIpQLSdGwQQhPaY3wXjT90TX2daQx7U-mjnfkoL_7VZ9nJ8NUqbKtw/viewform?entry.286976530',
+      trainingSheet: 'https://docs.google.com/spreadsheets/d/1K1TtjIL2retzFoXBlQaePKbeKIEkMZZedZX-Ans4VjY/edit?usp=sharing'
     },
     authFields: {
       login: 'Фамилия Имя Отчество (С)',

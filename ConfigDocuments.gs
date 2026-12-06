@@ -229,7 +229,7 @@ const EDIT_CONFIG = Object.freeze({
       required: false,
       isIdentityField: false,
       description: 'Фотография спортсмена для документов.',
-      image: 'https://raw.githubusercontent.com/Vld02/-v5/main/%D0%A4%D0%BE%D1%82%D0%BE%20(%D0%A1).png',
+      image: 'https://raw.githubusercontent.com/Vld02/DBVv6/main/%D0%A4%D0%BE%D1%82%D0%BE%20(%D0%A1).png',
       instruction: 'Фотография должна соответствовать образцу:\n\n— формат — 35 × 45 мм;\n— расстояние от верхнего края фотографии до макушки — 5 ± 1 мм;\n— высота головы — не более 36 мм.\n\nСнимок должен быть анфас: голова прямо, лицо по центру, взгляд направлен в объектив. Фон — светлый и однотонный.',
       file: Object.freeze({ template: 'Фото - {Фамилия Имя Отчество (С)}' })
     },

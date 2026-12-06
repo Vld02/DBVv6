@@ -182,6 +182,17 @@ function doGet(e) {
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   }
 
+  // Обычное открытие /exec показывает уведомление о новом адресе.
+  // Прежний интерфейс сохранён для совместимости и отката по ?view=legacy.
+  if (params.view !== 'legacy') {
+    return HtmlService
+      .createTemplateFromFile('NewDomainNotice')
+      .evaluate()
+      .setTitle(APP_CONFIG.APP_TITLE + ' — новый адрес')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  }
+
+  // Старый интерфейс оставлен доступным отдельно; серверная логика не меняется.
   let output = HtmlService
     .createTemplateFromFile('index')
     .evaluate()
@@ -192,7 +203,7 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 
   // setFaviconUrl не принимает data:image/...;base64. Нужен только публичный HTTPS URL.
-  if (/^https:\/\//i.test(WEBAPP_FAVICON_URL)) {
+  if (/^https:///i.test(WEBAPP_FAVICON_URL)) {
     output = output.setFaviconUrl(WEBAPP_FAVICON_URL);
   }
 

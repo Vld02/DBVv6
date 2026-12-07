@@ -636,7 +636,7 @@ test('service worker caches only the exact static shell files', async () => {
   const env = createServiceWorkerEnvironment();
   await env.install();
 
-  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv6-static-shell-v3']);
+  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv6-static-shell-v4']);
   assert.deepEqual(Array.from(env.cachedAssets), [
     './index.html',
     './client-config.js',
@@ -711,7 +711,8 @@ test('service worker activation removes stale shell caches and claims clients', 
   assert.deepEqual(Array.from(env.deletedCaches), [
     'dbv6-static-shell-v0',
     'dbv6-static-shell-v1',
-    'dbv6-static-shell-v2'
+    'dbv6-static-shell-v2',
+    'dbv6-static-shell-v3'
   ]);
   assert.equal(env.clientsClaimed, true);
 });

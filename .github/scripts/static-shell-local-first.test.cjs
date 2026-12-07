@@ -44,6 +44,85 @@ test('transport errors use a short message while diagnostics retain the original
     'toast diagnostics must keep the original error text'
   );
 });
+test('journal retries transient failures with the same event id', async () => {
+  const source = read('github/static-shell/app.js');
+  const extractFunction = name => {
+    const start = source.indexOf('  function ' + name + '(');
+    assert.notEqual(start, -1, name + ' must exist');
+    const end = source.indexOf(String.fromCharCode(10) + '  }', start);
+    assert.notEqual(end, -1, name + ' must have a closing brace');
+    return source.slice(start, end + 4);
+  };
+
+  let calls = 0;
+  const fakeRun = {
+    withSuccessHandler(success) {
+      return {
+        withFailureHandler(failure) {
+          return new Proxy({}, {
+            get(_target, method) {
+              return (...args) => {
+                calls += 1;
+                assert.equal(method, 'logUserAction');
+                assert.deepEqual(args, ['session-1', 'Нажал: Тест', 'event-stable']);
+                if (calls === 1) {
+                  const error = new Error('LOG_LOCK_BUSY: lock is busy');
+                  error.name = 'ScriptError';
+                  failure(error);
+                } else {
+                  success(true);
+                }
+              };
+            }
+          });
+        }
+      };
+    }
+  };
+
+  const sandbox = {
+    google: { script: { run: fakeRun } },
+    window: { setTimeout(callback) { callback(); return 1; } },
+    console: { warn() {}, error() {} },
+    Promise,
+    Error,
+    String,
+    Math
+  };
+  const sourceText = [
+    extractFunction('isRetryableLogError'),
+    extractFunction('waitForLogRetry'),
+    extractFunction('sendLogRequestWithRetry'),
+    'sendLogRequestWithRetry;'
+  ].join('\\n');
+  const sendLogRequestWithRetry = vm.runInNewContext(sourceText, sandbox);
+  await sendLogRequestWithRetry('logUserAction', ['session-1', 'Нажал: Тест'], 'event-stable');
+
+  assert.equal(calls, 2, 'a temporary lock failure must be retried once the server is ready');
+});
+
+test('server journal writes wait for the lock, confirm success, and support idempotent retries', () => {
+  const source = read('google-apps-script/Code.gs');
+  const config = read('google-apps-script/Config.gs');
+  assert.match(config, /lockWaitMs:\\s*10000/);
+  assert.match(source, /function withLogLock_\\(callback\\)[\\s\\S]*?lock\\.waitLock\\(LOG_CONFIG\\.lockWaitMs\\)/);
+  assert.match(source, /function isLogEventProcessed_\\(eventId\\)/);
+  assert.match(source, /function rememberLogEvent_\\(eventId\\)/);
+  assert.match(source, /function logUserAction\\(sessionId, action, eventId = ''\\)/);
+  assert.match(source, /function logSessionResult\\(sessionId, result, eventId = ''\\)/);
+  assert.match(source, /function logLocalData\\(sessionId, localData, eventId = ''\\)/);
+  assert.match(source, /headerRange\\.setNumberFormat\\('@'\\)\\.setValues\\(\\[LOG_COLUMNS\\]\\)/);
+
+  for (const name of ['logUserAction', 'logSessionResult', 'logLocalData', 'logPageOpen', 'updateSessionLogIp', 'logAuthAttempt']) {
+    const start = source.indexOf('function ' + name + '(');
+    assert.notEqual(start, -1, name + ' must exist');
+    const end = source.indexOf(String.fromCharCode(10) + '}', start);
+    assert.notEqual(end, -1, name + ' must have a closing brace');
+    const block = source.slice(start, end + 2);
+    assert.equal(block.includes('tryLock(LOG_CONFIG.lockWaitMs)'), false, name + ' must not silently drop an event when busy');
+  }
+});
+
 test('static fallback configuration contains current DBVv6 labels and public links', () => {
   const window = {};
   vm.runInNewContext(read('github/static-shell/client-config.js'), { window }, {

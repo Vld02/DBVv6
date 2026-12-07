@@ -37,15 +37,10 @@ test('transport errors use a short message while diagnostics retain the original
 
   const setErrorBlock = extractFunction('setErrorMessage');
   const toastBlock = extractFunction('showToast');
-  assert.ok(
-    setErrorBlock.indexOf('logUserMessage(text, type, sessionId)') <
-      setErrorBlock.indexOf('getUserFacingErrorMessage(text)'),
-    'the full error must be logged before simplifying the visible message'
-  );
-  assert.ok(
-    toastBlock.includes("logUserMessage(text, 'error')"),
-    'toast diagnostics must keep the original error text'
-  );
+  assert.equal(setErrorBlock.includes('logUserMessage'), false,
+    'generic inline errors must not create duplicate journal records');
+  assert.equal(toastBlock.includes('logUserMessage'), false,
+    'generic toasts must not independently write journal events');
 });
 
 test('automatic login waits for a ready bridge, starts once, and yields to manual login', () => {
@@ -184,7 +179,7 @@ test('journal outbox persists events across reload and removes them only after a
 
   const declarations = [
     "const LOG_OUTBOX_PREFIX = 'dbv6_log_outbox:';",
-    'const LOG_SERVER_PROTOCOL_VERSION = 2;',
+    'const LOG_SERVER_PROTOCOL_VERSION = 3;',
     'let logOutboxDrainRunning = false;',
     'let logOutboxDrainRequested = false;',
     'let logOutboxDrainForceRequested = false;',
@@ -230,7 +225,7 @@ test('journal outbox persists events across reload and removes them only after a
       withFailureHandler(callback) { this.failure = callback; return this; },
       getJournalProtocolVersion() {
         if (protocolError) this.failure(protocolError);
-        else this.success({version:2});
+        else this.success({version:3});
       },
       logUserAction(...args) {
         calls.push(args);
@@ -314,6 +309,8 @@ test('server journal stores event IDs permanently and returns explicit acknowled
   assert.doesNotMatch(config,/1-TCrnFVy6mFtbGcYgLPrUKfgorYSMSCJDhKNF22p4Ro/,
     'the deleted spreadsheet must not remain in the active configuration');
   assert.match(config,/EVENT_ID_COLUMN:\s*'ID события'/);
+  assert.match(config,/'Дата рождения'/);
+  assert.doesNotMatch(config,/'Пароль'/);
   assert.match(config,/'Администратор',\s*'ID события'/);
   assert.match(source,/sheet\.hideColumns\(eventIdColumn\)/);
   assert.match(source,/function isLogEventProcessed_\(sheet, rowIndex, eventId\)/);
@@ -321,7 +318,12 @@ test('server journal stores event IDs permanently and returns explicit acknowled
   assert.match(source,/range\.setRichTextValues\(\[richTextValues\]\)/);
   assert.match(source,/function createLogWriteAck_\(eventId, duplicate = false\)/);
   assert.match(source,/function logPageOpen\(payload = \{\}, sessionId = '', addInitialEvent = true, eventId = ''\)/);
-  assert.match(source,/function getJournalProtocolVersion\(\)[\s\S]*?return \{ version: 2 \}/);
+  assert.match(source,/function getJournalProtocolVersion\(\)[\s\S]*?return \{ version: 3 \}/);
+  assert.match(source,/function logOperation\(payload = \{\}, eventId = ''\)/);
+  assert.match(source,/function upsertLogOperationInRow_\(sheet, rowIndex, payload = \{\}, requestEventId = ''\)/);
+  assert.match(source,/formatClientLogDateTime_\(payload\.occurredAt\)/);
+  assert.match(source,/findLogOperationMarker_\(linesByColumn\[idColumnIndex\], operationId\)/);
+  assert.match(source,/revision <= existing\.revision/);
   assert.doesNotMatch(source,/rememberLogEvent_|getLogEventCacheKey_/);
 
   for (const name of ['logUserAction','logSessionResult','logLocalData','logPageOpen','updateSessionLogIp','logAuthAttempt']) {
@@ -333,8 +335,10 @@ test('server journal stores event IDs permanently and returns explicit acknowled
     assert.equal(block.includes('tryLock(LOG_CONFIG.lockWaitMs)'),false,name + ' must not silently drop an event when busy');
   }
 
-  assert.match(appSource,/enqueueLog\('logPageOpen',\s*\[openingPayload,\s*attemptSessionId,\s*true\]\)/,
-    'logPageOpen must pass payload, sessionId and addInitialEvent as three arguments');
+  assert.match(appSource,/logUserActionClient\('Открыл сайт', LOG_SESSION_ID\)/,
+    'site opening must be queued immediately by the static shell');
+  assert.match(appSource,/const LOG_SERVER_PROTOCOL_VERSION = 3;/);
+  assert.match(appSource,/enqueueLog\('logOperation', \[payload\], false, eventId\)/);
   assert.match(appSource,/result\.ok === true && result\.eventId === entry\.eventId/,
     'client must accept only the acknowledgement for the exact eventId');
   assert.match(appSource,/\[DBV6_LOG\] Сервер подтвердил событие журнала:/,
@@ -349,8 +353,21 @@ test('server journal stores event IDs permanently and returns explicit acknowled
   }
 
   assert.match(serverBridge,/getJournalProtocolVersion:\s*\(runner\)\s*=>\s*runner\.getJournalProtocolVersion\(\)/);
+  assert.match(serverBridge,/logOperation:\s*\(runner, args\)\s*=>\s*runner\.logOperation\(\.\.\.args\)/);
+  assert.match(clientBridge,/'logOperation'/);
   assert.match(clientBridge,/'getJournalProtocolVersion'/);
   assert.match(clientBridge,/dbv6:bridge-connected/);
+});
+
+test('operation journal records upload phases and attendance values in the same operation', () => {
+  const appSource = read('github/static-shell/app.js');
+  assert.match(appSource,/logLocalDataClient\('Выбран файл: «' \+ selectedFileName \+ '»', authSnapshot\.logSessionId, uploadLogOperation\)/);
+  assert.match(appSource,/recordUploadLogResult\('Выбор файла отменён'\)/);
+  assert.match(appSource,/function getAttendanceDraftLogText\(\)/);
+  assert.match(appSource,/ATTENDANCE_DRAFT_LOG_DEBOUNCE_MS/);
+  assert.match(appSource,/Нажал кнопку «Заполнить форму»/);
+  assert.match(appSource,/writeFormLogResult\(values\.join\(', '\)\)/);
+  assert.match(appSource,/\.join\(', '\)/);
 });
 
 test('static fallback configuration contains current DBVv6 labels and public links', () => {

@@ -323,6 +323,7 @@
   window.addEventListener('pagehide', () => {
     flushAllDocumentDraftSaves();
     writeCurrentDocumentDraft();
+    flushAttendanceDraftJournalUpdate();
   });
 
   function applyInputSpecial(rawValue, rule) {
@@ -435,14 +436,6 @@
     return true;
   }
 
-  function logUserMessage(message, type = 'warning', sessionId = LOG_SESSION_ID) {
-    const text = String(message || '').trim();
-    if (!text) return;
-    const prefix = type === 'error' ? 'Ошибка' : 'Предупреждение';
-    const normalized = text.replace(/^(Ошибка|Предупреждение):\s*/i, '');
-    logUserResultClient(`${prefix}: ${normalized}`, sessionId);
-  }
-
   // В журнал уходит исходная ошибка, а пользователю показывается короткое сообщение.
   function getUserFacingErrorMessage(message) {
     const text = String(message || '').trim();
@@ -454,7 +447,6 @@
 
   function setErrorMessage(message, type = 'warning', sessionId = LOG_SESSION_ID) {
     const text = String(message || '').trim();
-    if (text) logUserMessage(text, type, sessionId);
     dom.error.textContent = getUserFacingErrorMessage(text);
   }
 
@@ -468,7 +460,6 @@
     toast.className = `toast ${type === 'error' ? 'error' : type === 'warning' ? 'warning' : type === 'loading' ? 'loading' : 'success'}`;
     toast.textContent = type === 'error' ? getUserFacingErrorMessage(text) : text;
     dom.toastContainer.appendChild(toast);
-    if (type === 'error') logUserMessage(text, 'error');
     if (autoHide) setTimeout(() => toast.remove(), CLIENT_CONFIG.timings.toastAutoHideMs);
     return toast;
   }
@@ -1256,32 +1247,18 @@
       : '';
     // Автоматическое открытие и его результат используют одну строку.
     // Ручные попытки других пользователей получают отдельные строки.
-    const attemptSessionId = automatic || (currentAuthSession && candidateIdentityKey === currentIdentityKey)
+    const attemptSessionId = automatic || !currentAuthSession || candidateIdentityKey === currentIdentityKey
       ? LOG_SESSION_ID
       : createLogSessionId();
+    const authAttemptOperationId = createLogSessionId();
+    const authAttemptOccurredAt = getClientLogTimestamp();
     registerLogSessionIpTracking(attemptSessionId, clientInfo.ip);
 
-    // Запись открытия запускается отдельно от проверки авторизации.
-    // Оба вызова могут завершиться в любом порядке: logAuthAttempt при необходимости
-    // сам создаст строку с отметкой открытия, поэтому событие не потеряется.
-    if (automatic) {
-      const openingPayload = {
-        login: loginVal,
-        password: passwordForServer,
-        snils: snilsFormatted,
-        adminFio,
-        clientInfo,
-        initialResult: hasAuthCredentials
-          ? 'Автоматический вход запущен'
-          : 'Автоматический вход пропущен: не заполнены ФИО или дата рождения'
-      };
-      enqueueLog('logPageOpen', [openingPayload, attemptSessionId, true])
-        .then(() => {
-          if (!hasAuthCredentials) finishLogSessionIpTracking(attemptSessionId);
-        });
-
-      // При пустых полях нет запроса авторизации. Открытие уже отправлено в журнал.
-      if (!hasAuthCredentials) return;
+    // Открытие уже записано в локальную очередь при загрузке страницы.
+    // При пустых сохранённых реквизитах авторизацию не запускаем.
+    if (automatic && !hasAuthCredentials) {
+      finishLogSessionIpTracking(attemptSessionId);
+      return;
     }
 
     if (!automatic) startAuthLoading('Аутентификация');
@@ -1300,6 +1277,8 @@
           snils: snilsFormatted,
           clientInfo,
           sessionId: attemptSessionId,
+          operationId: authAttemptOperationId,
+          occurredAt: authAttemptOccurredAt,
           adminFio: authLogEvent.adminFio || adminFio,
           status: authLogEvent.status,
           createOpening: automatic,
@@ -1445,6 +1424,8 @@
           snils: snilsFormatted,
           clientInfo,
           sessionId: attemptSessionId,
+          operationId: authAttemptOperationId,
+          occurredAt: authAttemptOccurredAt,
           adminFio,
           status: 'Ошибка выполнения проверки авторизации',
           createOpening: automatic,
@@ -1517,6 +1498,10 @@
       snils: data.snils || '',
       clientInfo: data.clientInfo || {},
       sessionId,
+      operationId: data.operationId || createLogSessionId(),
+      revision: 1,
+      occurredAt: data.occurredAt || getClientLogTimestamp(),
+      action: 'Проверка авторизации',
       adminFio: data.adminFio || '',
       status: data.status || '',
       createOpening: data.createOpening === true,
@@ -1679,7 +1664,7 @@
   // Журнал хранится в отдельной очереди localStorage до явного подтверждения сервера.
   // У каждого события отдельный ключ, поэтому вкладки не перезаписывают очередь друг друга.
   const LOG_OUTBOX_PREFIX = 'dbv6_log_outbox:';
-  const LOG_SERVER_PROTOCOL_VERSION = 2;
+  const LOG_SERVER_PROTOCOL_VERSION = 3;
   let logOutboxDrainRunning = false;
   let logOutboxDrainRequested = false;
   let logOutboxDrainForceRequested = false;
@@ -1865,8 +1850,8 @@
     }
   }
 
-  function enqueueLog(method,args,eventIdInPayload = false) {
-    const eventId = createLogSessionId();
+  function enqueueLog(method,args,eventIdInPayload = false,explicitEventId = '') {
+    const eventId = String(explicitEventId || createLogSessionId());
     const requestArgs = eventIdInPayload
       ? [Object.assign({},args[0],{eventId})]
       : [...args];
@@ -1908,22 +1893,63 @@
   });
   drainLogOutbox(true);
 
+  // Один ID объединяет действие, результат и локальные данные в одной строке журнала.
+  // Каждое последующее изменение получает новую версию; сервер не принимает устаревшие версии.
+  function getClientLogTimestamp() {
+    const date = new Date();
+    const pad = value => String(value).padStart(2, '0');
+    return pad(date.getDate()) + '.' + pad(date.getMonth() + 1) + '.' + date.getFullYear() +
+      ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
+  }
+
+  function updateLogOperationClient(operation, parts = {}) {
+    if (!operation || !operation.sessionId || !operation.operationId) return Promise.resolve();
+    const patch = {};
+    ['action', 'result', 'localData'].forEach(key => {
+      if (Object.prototype.hasOwnProperty.call(parts, key)) {
+        patch[key] = String(parts[key] == null ? '' : parts[key]);
+      }
+    });
+    if (!Object.keys(patch).length) return Promise.resolve();
+
+    operation.revision += 1;
+    const eventId = operation.operationId + '#' + operation.revision;
+    const payload = Object.assign({
+      sessionId: operation.sessionId,
+      operationId: operation.operationId,
+      revision: operation.revision,
+      occurredAt: operation.occurredAt
+    }, patch);
+    return enqueueLog('logOperation', [payload], false, eventId);
+  }
+
+  function createLogOperationClient(action, sessionId = LOG_SESSION_ID, initialParts = {}) {
+    const operation = {
+      operationId: createLogSessionId(),
+      sessionId,
+      occurredAt: getClientLogTimestamp(),
+      revision: 0
+    };
+    const parts = Object.assign({}, initialParts);
+    if (String(action || '').trim()) parts.action = String(action).trim();
+    updateLogOperationClient(operation, parts);
+    return operation;
+  }
+
   function logUserActionClient(action, sessionId = LOG_SESSION_ID) {
     const text = String(action || '').trim();
-    if (!text) return Promise.resolve();
-    return enqueueLog('logUserAction', [sessionId, text]);
+    if (!text) return null;
+    return createLogOperationClient(text, sessionId);
   }
 
-  function logUserResultClient(result, sessionId = LOG_SESSION_ID) {
-    const text = String(result || '').trim();
-    if (!text) return Promise.resolve();
-    return enqueueLog('logSessionResult', [sessionId, text]);
+  function logUserResultClient(result, sessionId = LOG_SESSION_ID, operation = null) {
+    const target = operation || createLogOperationClient('Завершение действия', sessionId);
+    return updateLogOperationClient(target, { result: String(result == null ? '' : result) });
   }
 
-  function logLocalDataClient(localData, sessionId = LOG_SESSION_ID) {
-    const text = String(localData || '').trim();
-    if (!text) return Promise.resolve();
-    return enqueueLog('logLocalData', [sessionId, text]);
+  function logLocalDataClient(localData, sessionId = LOG_SESSION_ID, operation = null) {
+    const target = operation || createLogOperationClient('Изменил локальные данные', sessionId);
+    return updateLogOperationClient(target, { localData: String(localData == null ? '' : localData) });
   }
 
   function getLogFieldName(columnName) {
@@ -1931,13 +1957,21 @@
   }
 
   function logSectionVisitClient(section) {
-    const sessionId = LOG_SESSION_ID;
-    return enqueueLog('logSectionVisit', [sessionId, section]);
+    const sectionNames = window.DBV6_STATIC_CONFIG && window.DBV6_STATIC_CONFIG.app
+      ? window.DBV6_STATIC_CONFIG.app.sectionNames || {}
+      : {};
+    const sectionName = sectionNames[section] || section;
+    return logUserActionClient('Перешёл в раздел ' + sectionName, LOG_SESSION_ID);
   }
 
   function logFillFormClickClient() {
-    return logUserActionClient('Нажал: Заполнить форму');
+    return logUserActionClient('Нажал кнопку «Заполнить форму»');
   }
+
+  // Открытие фиксируется сразу при загрузке оболочки: очередь localStorage
+  // сохранит событие до появления соединения с Apps Script.
+  const PAGE_OPEN_LOG_OPERATION = logUserActionClient('Открыл сайт', LOG_SESSION_ID);
+  logUserResultClient('Зашел на сайт', LOG_SESSION_ID, PAGE_OPEN_LOG_OPERATION);
 
   const initializeAfterDomReady = () => {
     const savedLogin = localStorage.getItem(AUTH_STORAGE_KEYS.savedLogin);
@@ -2614,13 +2648,23 @@
 
   function openAttachmentFile(colIndex) {
     const columnName = currentDocsRow.header[colIndex];
-    let authSnapshot;
-    try { authSnapshot = getCurrentAuthCredentials(); }
-    catch (error) { showToast(error.message, 'error'); return; }
+    if (!columnName) return;
     const docsRowSnapshot = currentDocsRow;
+    const operation = logUserActionClient('Нажал: Открыть файл — ' + getLogFieldName(columnName), LOG_SESSION_ID);
+    let authSnapshot;
+    try {
+      authSnapshot = getCurrentAuthCredentials();
+    } catch (error) {
+      logUserResultClient('Не удалось открыть файл: ' + String(error.message || error), LOG_SESSION_ID, operation);
+      showToast(error.message, 'error');
+      return;
+    }
+
     const openedWindow = window.open('', '_blank');
     if (!openedWindow) {
-      showToast('Браузер заблокировал открытие файла. Разрешите всплывающие окна для сайта.', 'error');
+      const message = 'Браузер заблокировал открытие файла. Разрешите всплывающие окна для сайта.';
+      logUserResultClient('Не удалось открыть файл: ' + message, authSnapshot.logSessionId, operation);
+      showToast(message, 'error');
       return;
     }
     openedWindow.document.title = 'Загрузка файла…';
@@ -2628,6 +2672,7 @@
       .withSuccessHandler(file => {
         if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) {
           openedWindow.close();
+          logUserResultClient('Операция отменена: данные пользователя изменились.', authSnapshot.logSessionId, operation);
           return;
         }
         try {
@@ -2636,17 +2681,20 @@
           for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
           const objectUrl = URL.createObjectURL(new Blob([bytes], { type: file.mimeType || 'application/octet-stream' }));
           openedWindow.location.replace(objectUrl);
-          logUserActionClient(`Открыл файл: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+          logUserResultClient('Файл открыт: ' + getLogFieldName(columnName), authSnapshot.logSessionId, operation);
           setTimeout(() => URL.revokeObjectURL(objectUrl), UI_TIMINGS.attachmentObjectUrlLifetimeMs);
         } catch (error) {
           openedWindow.close();
-          showToast(`Ошибка: ${error.message || 'Не удалось открыть файл.'}`, 'error');
+          logUserResultClient('Не удалось открыть файл: ' + String(error.message || error), authSnapshot.logSessionId, operation);
+          showToast('Ошибка: ' + (error.message || 'Не удалось открыть файл.'), 'error');
         }
       })
       .withFailureHandler(error => {
         openedWindow.close();
+        const message = String((error && error.message) || 'Не удалось открыть файл.');
+        logUserResultClient('Не удалось открыть файл: ' + message, authSnapshot.logSessionId, operation);
         if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
-        showToast(`Ошибка: ${(error && error.message) || 'Не удалось открыть файл.'}`, 'error');
+        showToast('Ошибка: ' + message, 'error');
       })
       .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName);
   }
@@ -2660,6 +2708,7 @@
     try { authSnapshot = getCurrentAuthCredentials(); }
     catch (error) { showToast(error.message, 'error'); return; }
 
+    const operation = logUserActionClient('Нажал: Скопировать значение — ' + getLogFieldName(columnName), authSnapshot.logSessionId);
     if (button) button.disabled = true;
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -2689,10 +2738,12 @@
         fallback.remove();
         if (!copied) throw new Error('Не удалось скопировать значение.');
       }
-      logUserActionClient(`Скопировал значение: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+      logUserResultClient('Значение скопировано', authSnapshot.logSessionId, operation);
       showToast('Значение скопировано');
     } catch (error) {
-      showToast(`Ошибка: ${error && error.message ? error.message : 'Не удалось скопировать значение.'}`, 'error');
+      const message = error && error.message ? error.message : 'Не удалось скопировать значение.';
+      logUserResultClient('Не удалось скопировать значение: ' + message, authSnapshot.logSessionId, operation);
+      showToast('Ошибка: ' + message, 'error');
     } finally {
       if (button && button.isConnected) button.disabled = false;
     }
@@ -2709,7 +2760,7 @@
     const docsRowSnapshot = currentDocsRow;
 
     if (button) button.disabled = true;
-    logUserActionClient(`Нажал: Скачать файл — ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+    const downloadOperation = logUserActionClient(`Нажал: Скачать файл — ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
     google.script.run
       .withSuccessHandler(file => {
         if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) {
@@ -2731,10 +2782,10 @@
           link.click();
           link.remove();
           setTimeout(() => URL.revokeObjectURL(objectUrl), UI_TIMINGS.attachmentObjectUrlLifetimeMs);
-          logUserResultClient(`Скачивание начато: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+          logUserResultClient(`Скачивание начато: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId, downloadOperation);
           showToast(`Скачивание файла «${file.fileName || 'документ'}» начато.`);
         } catch (error) {
-          logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+          logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId, downloadOperation);
           showToast(`Ошибка: ${error && error.message ? error.message : 'Не удалось скачать файл.'}`, 'error');
         } finally {
           if (button && button.isConnected) button.disabled = false;
@@ -2744,13 +2795,13 @@
         if (button && button.isConnected) button.disabled = false;
         if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
         const message = error && error.message ? error.message : 'Не удалось скачать файл.';
-        logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+        logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId, downloadOperation);
         showToast(`Ошибка: ${message}`, 'error');
       })
       .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName);
   }
 
-  function showAttachmentReplacementDialog(onConfirm) {
+  function showAttachmentReplacementDialog(onConfirm, onCancel = () => {}) {
     const backdrop = document.createElement('div');
     backdrop.className = 'attachment-confirm-backdrop';
     backdrop.innerHTML = `<section class="attachment-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="attachmentConfirmTitle"><h2 id="attachmentConfirmTitle">Заменить прикреплённый файл?</h2><p>При загрузке нового файла предыдущий будет перемещён в корзину.</p><div class="attachment-confirm-actions"><button type="button" data-action="cancel">Отмена</button><button type="button" class="attachment-confirm-primary" data-action="confirm">Продолжить</button></div></section>`;
@@ -2758,6 +2809,7 @@
     backdrop.addEventListener('click', event => {
       if (event.target === backdrop || event.target.closest('[data-action="cancel"]')) {
         close();
+        onCancel();
         return;
       }
       if (event.target.closest('[data-action="confirm"]')) {
@@ -2780,7 +2832,13 @@
     const docsRowSnapshot = currentDocsRow;
     const fieldRule = getFieldEditRule(columnName);
 
-    logUserActionClient(`Нажал: Прикрепить файл — ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+    const uploadLogOperation = logUserActionClient(`Нажал: Прикрепить файл — ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+    let uploadLogResultRecorded = false;
+    const recordUploadLogResult = message => {
+      if (uploadLogResultRecorded) return;
+      uploadLogResultRecorded = true;
+      logUserResultClient(message, authSnapshot.logSessionId, uploadLogOperation);
+    };
     const openFileSelector = () => {
       const form = document.createElement('form');
       form.style.display = 'none';
@@ -2808,15 +2866,28 @@
       form.appendChild(fileInput);
       document.body.appendChild(form);
 
+      let fileSelectionSettled = false;
+      const handleFileSelectionCancelled = () => {
+        if (fileSelectionSettled) return;
+        fileSelectionSettled = true;
+        form.remove();
+        recordUploadLogResult('Выбор файла отменён');
+      };
+      fileInput.addEventListener('cancel', handleFileSelectionCancelled, { once: true });
       fileInput.addEventListener('change', () => {
         if (!fileInput.files.length) {
-          form.remove();
+          handleFileSelectionCancelled();
           return;
         }
+        if (fileSelectionSettled) return;
+        fileSelectionSettled = true;
+        const selectedFileName = String(fileInput.files[0] && fileInput.files[0].name || 'документ');
+        logLocalDataClient('Выбран файл: «' + selectedFileName + '»', authSnapshot.logSessionId, uploadLogOperation);
         // Срок может истечь, пока открыто системное окно выбора файла.
         // Повторно проверяем пометку непосредственно перед отправкой.
         if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) {
           form.remove();
+          recordUploadLogResult('Не удалось прикрепить выбранный файл: активная сессия пользователя изменилась.');
           return;
         }
         const activeAdminFio = getActiveDocumentAthleteAdminFio(authSnapshot.adminFio);
@@ -2824,6 +2895,7 @@
           form.remove();
           const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
           if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
+          recordUploadLogResult('Не удалось прикрепить выбранный файл: срок административного доступа истёк.');
           showToast('Срок административного доступа истёк. Войдите через администратора заново.', 'error');
           return;
         }
@@ -2850,7 +2922,6 @@
 
         let networkToast = null;
         let latestConfirmedCopies = 0;
-        const selectedFileName = String(fileInput.files[0] && fileInput.files[0].name || 'документ');
         const getUploadFileName = response => String((response && response.fileName) || selectedFileName || 'документ');
 
         const closeNetworkToast = () => {
@@ -2864,14 +2935,14 @@
           closeNetworkToast();
           form.remove();
           delete docsRowSnapshot.attachmentUploads[colIndex];
-          if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
-          const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
-          if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
           const copies = Math.max(0, Math.min(2, Number(error && error.attachmentCopies) || 0));
           const reason = String(error && error.message || '').trim();
           const message = 'Не удалось прикрепить файл «' + getUploadFileName() + '». (' + copies + '/2)' +
             (reason ? ' Причина: ' + reason : '');
-          logUserResultClient(message, authSnapshot.logSessionId);
+          recordUploadLogResult(message);
+          if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
+          const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
+          if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
           showToast(message, 'error');
         };
 
@@ -2881,11 +2952,11 @@
           closeNetworkToast();
           form.remove();
           delete docsRowSnapshot.attachmentUploads[colIndex];
+          const message = 'Файл «' + getUploadFileName() + '» ещё обрабатывается (' + latestConfirmedCopies + '/2).';
+          recordUploadLogResult(message);
           if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
           const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
           if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
-          const message = 'Файл «' + getUploadFileName() + '» ещё обрабатывается (' + latestConfirmedCopies + '/2).';
-          logUserResultClient(message, authSnapshot.logSessionId);
           showToast(message, 'warning');
         };
 
@@ -2895,6 +2966,11 @@
           closeNetworkToast();
           form.remove();
           delete docsRowSnapshot.attachmentUploads[colIndex];
+          const copies = response && response.yandexBackupOk === false ? 1 : 2;
+          const message = 'Файл «' + getUploadFileName(response) + '»' +
+            (copies === 2 ? ' успешно прикреплён. ' : ' прикреплён. ') +
+            '(' + copies + '/2)';
+          recordUploadLogResult(message);
           if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
 
           if (currentDocsRow.fileStates) {
@@ -2903,11 +2979,6 @@
           const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
           if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
 
-          const copies = response && response.yandexBackupOk === false ? 1 : 2;
-          const message = 'Файл «' + getUploadFileName(response) + '»' +
-            (copies === 2 ? ' успешно прикреплён. ' : ' прикреплён. ') +
-            '(' + copies + '/2)';
-          logUserResultClient(message, authSnapshot.logSessionId);
           showToast(message, copies === 2 ? 'success' : 'warning');
         };
 
@@ -3002,7 +3073,7 @@
 
     const fileState = currentDocsRow.fileStates && currentDocsRow.fileStates[colIndex];
     if (fileState && fileState.hasFile) {
-      showAttachmentReplacementDialog(openFileSelector);
+      showAttachmentReplacementDialog(openFileSelector, () => recordUploadLogResult('Загрузка отменена пользователем.'));
     } else {
       openFileSelector();
     }
@@ -3095,7 +3166,8 @@
       try { editAuthSnapshot = getCurrentAuthCredentials(); }
       catch (error) { showToast(error.message, 'error'); return; }
       const columnName = docsRowSnapshot.header[colIndex];
-      logUserActionClient(`Нажал: Редактировать — ${getLogFieldName(columnName)}`, editAuthSnapshot.logSessionId);
+      const editLogOperation = logUserActionClient(`Нажал: Редактировать — ${getLogFieldName(columnName)}`, editAuthSnapshot.logSessionId);
+      cell._editLogOperation = editLogOperation;
       cell.classList.remove('is-actions-active');
       lockCellGeometryForEdit(cell);
       const serverValue = String(docsRowSnapshot.serverRow[colIndex] ?? '');
@@ -3108,7 +3180,7 @@
       cell.innerHTML = `<div class="cell-edit-shell"><div class="cell-editor"><div class="cell-edit-inline"><input class="cell-value-input" data-col-index="${colIndex}" value="${escapeHtmlAttr(value)}" /></div></div>${renderCellEditActions(colIndex)}</div>`;
       const input = cell.querySelector('input');
       const valueBeforeEdit = input.value;
-      let localDraftSaved = false;
+      let lastLoggedDraftValue = valueBeforeEdit;
       const suggestConfig = rule.special === 'suggest' ? rule.suggestions : null;
       let suggestionOptions = [];
       let suggestionOptionsLoaded = false;
@@ -3253,11 +3325,11 @@
         }, 0);
       });
       const saveLocalDraftAfterEdit = () => {
-        if (!localDraftSaved && input.value !== valueBeforeEdit) {
-          localDraftSaved = true;
+        if (input.value !== lastLoggedDraftValue) {
+          lastLoggedDraftValue = input.value;
           setDocumentDraftValue(colIndex, input.value, docsRowSnapshot);
           writeCurrentDocumentDraft(docsRowSnapshot);
-          logLocalDataClient(`Локально сохранено: ${getLogFieldName(columnName)} → ${input.value}`, editAuthSnapshot.logSessionId);
+          logLocalDataClient(`Локально сохранено: ${getLogFieldName(columnName)} → ${input.value}`, editAuthSnapshot.logSessionId, editLogOperation);
         }
       };
       input._saveLocalDraftAfterEdit = saveLocalDraftAfterEdit;
@@ -3284,9 +3356,11 @@
       return;
     }
     if (mode === 'cancel') {
-      logUserActionClient(`Нажал: Отмена — ${getLogFieldName(currentDocsRow.header[colIndex])}`);
+      const editLogOperation = cell._editLogOperation;
       const editInput = cell.querySelector('input');
       editInput?._saveLocalDraftAfterEdit?.();
+      logUserResultClient('Редактирование отменено', LOG_SESSION_ID, editLogOperation);
+      delete cell._editLogOperation;
       const draftValue = editInput?.value ?? cell.dataset.originalValue ?? '';
       editInput?._closeSuggestionList?.();
       delete cell.dataset.originalValue;
@@ -3296,11 +3370,16 @@
       renderCellDisplay(cell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
       return;
     }
+    const editLogOperation = cell._editLogOperation;
     const input = cell.querySelector('input');
     const saveValue = (input?.value || '').trim();
     let authSnapshot;
     try { authSnapshot = getCurrentAuthCredentials(); }
-    catch (error) { showToast(error.message, 'error'); return; }
+    catch (error) {
+      logUserResultClient('Не удалось сохранить изменения: ' + String(error.message || error), LOG_SESSION_ID, editLogOperation);
+      showToast(error.message, 'error');
+      return;
+    }
     const docsRowSnapshot = currentDocsRow;
     const oldValue = String(currentDocsRow.serverRow[colIndex] ?? '').trim();
     const identityChanged = Boolean(rule.isIdentityField && saveValue !== oldValue);
@@ -3324,7 +3403,8 @@
           updateCurrentIdentityAfterSave(currentDocsRow.header[colIndex], saveValue, response);
           moveCurrentDocumentDraftToCurrentIdentity(previousDraftKey);
         }
-        logUserResultClient(`Сохранено на сервере: ${getLogFieldName(currentDocsRow.header[colIndex])} → ${saveValue}`, authSnapshot.logSessionId);
+        logUserResultClient(`Сохранено на сервере: ${getLogFieldName(currentDocsRow.header[colIndex])} → ${saveValue}`, authSnapshot.logSessionId, editLogOperation);
+        delete cell._editLogOperation;
         showToast('Сохранено');
       })
       .withFailureHandler(error => {
@@ -3335,7 +3415,7 @@
         btn.classList.remove('is-saving');
         btn.setAttribute('aria-label', 'Сохранить');
         const message = error && error.message ? error.message : 'Не удалось сохранить изменения.';
-        logUserResultClient(`Ошибка сохранения: ${getLogFieldName(currentDocsRow.header[colIndex])}`, authSnapshot.logSessionId);
+        logUserResultClient(`Ошибка сохранения: ${getLogFieldName(currentDocsRow.header[colIndex])}: ${message}`, authSnapshot.logSessionId, editLogOperation);
         showToast(`Ошибка: ${message}`, 'error');
       })
       .updateResultCell(authSnapshot.login, authSnapshot.password, authSnapshot.snils, currentDocsRow.header[colIndex], saveValue, authSnapshot.adminAccessToken);
@@ -3556,9 +3636,43 @@
     return tr;
   }
 
+  const ATTENDANCE_DRAFT_LOG_DEBOUNCE_MS = 900;
+  let attendanceDraftLogOperation = null;
+  let attendanceDraftLogTimer = null;
+  let attendanceDraftLogPendingText = '';
+
+  function getAttendanceDraftLogText() {
+    return [...tbody.rows]
+      .map(row => normalizeAttendanceInput(row.cells[0].innerText))
+      .filter(Boolean)
+      .join(', ');
+  }
+
+  function flushAttendanceDraftJournalUpdate() {
+    if (attendanceDraftLogTimer !== null) {
+      clearTimeout(attendanceDraftLogTimer);
+      attendanceDraftLogTimer = null;
+    }
+    if (!attendanceDraftLogOperation) return;
+    updateLogOperationClient(attendanceDraftLogOperation, {
+      localData: attendanceDraftLogPendingText,
+      result: 'Черновик сохранён на устройстве'
+    });
+  }
+
   function saveAttendanceDraft() {
     const rows = [...tbody.rows].map(row => normalizeAttendanceInput(row.cells[0].innerText));
     localStorage.setItem(ATTENDANCE_ROWS_STORAGE_KEY, JSON.stringify(rows));
+
+    attendanceDraftLogPendingText = rows.filter(Boolean).join(', ');
+    if (!attendanceDraftLogOperation) {
+      attendanceDraftLogOperation = logUserActionClient('Изменил черновик посещаемости', LOG_SESSION_ID);
+    }
+    if (attendanceDraftLogTimer !== null) clearTimeout(attendanceDraftLogTimer);
+    attendanceDraftLogTimer = setTimeout(
+      flushAttendanceDraftJournalUpdate,
+      ATTENDANCE_DRAFT_LOG_DEBOUNCE_MS
+    );
   }
 
   function restoreAttendanceDraft() {
@@ -4875,11 +4989,20 @@
   }
 
   async function openAttendanceForm() {
+    // Редактирование черновика и отправка формы — отдельные операции.
+    flushAttendanceDraftJournalUpdate();
+    attendanceDraftLogOperation = null;
+    const formLogSessionId = LOG_SESSION_ID;
+    const formLogOperation = logUserActionClient('Нажал кнопку «Заполнить форму»', formLogSessionId);
+    logLocalDataClient(getAttendanceDraftLogText(), formLogSessionId, formLogOperation);
+    const writeFormLogResult = value => updateLogOperationClient(formLogOperation, { result: value });
     const accessAllowed = currentAuthSession
       ? updateTrainingFillAccessFromAuth({ canFillTraining: currentAuthSession.serverCanFillTraining === true })
       : applyCachedTrainingFillAccess();
     if (!accessAllowed) {
-      showAttendanceNotice('Доступ к отметкам тренировок отсутствует или срок административного доступа истёк.');
+      const message = 'Доступ к отметкам тренировок отсутствует или срок административного доступа истёк.';
+      writeFormLogResult('Не удалось открыть форму: ' + message);
+      showAttendanceNotice(message);
       return;
     }
     if (debounceTimer) {
@@ -4900,22 +5023,30 @@
     });
 
     if (hasUnselectedRows) {
-      showAttendanceNotice('Выберите все ФИО');
+      const message = 'Выберите все ФИО';
+      writeFormLogResult('Не удалось открыть форму: ' + message + '. Выбрано: ' + getAttendanceSelectedValues().join(', '));
+      showAttendanceNotice(message);
       return;
     }
 
     if (!CLIENT_CONFIG.urls.attendanceForm) {
-      showAttendanceNotice('Форма посещаемости ДБВv6 ещё не подключена.');
+      const message = 'Форма посещаемости ДБВv6 ещё не подключена.';
+      writeFormLogResult('Не удалось открыть форму: ' + message + '. Выбрано: ' + getAttendanceSelectedValues().join(', '));
+      showAttendanceNotice(message);
       return;
     }
 
     const values = getAttendanceSelectedValues();
 
-    localStorage.setItem(ATTENDANCE_DRAFT_DELETE_AFTER_KEY, String(Date.now() + ATTENDANCE_DRAFT_TTL_MS));
-
-    logFillFormClickClient();
-
     const prefillValue = encodeURIComponent(values.join('\n'));
     const url = `${CLIENT_CONFIG.urls.attendanceForm}=${prefillValue}`;
-    window.open(url, '_blank');
+    const openedWindow = window.open(url, '_blank');
+    if (!openedWindow) {
+      const message = 'Браузер заблокировал открытие формы.';
+      writeFormLogResult('Не удалось открыть форму: ' + message + ' Выбрано: ' + values.join(', '));
+      showAttendanceNotice(message);
+      return;
+    }
+    localStorage.setItem(ATTENDANCE_DRAFT_DELETE_AFTER_KEY, String(Date.now() + ATTENDANCE_DRAFT_TTL_MS));
+    writeFormLogResult(values.join(', '));
   }

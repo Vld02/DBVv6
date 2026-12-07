@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dbv6-static-shell-v3';
+const CACHE_NAME = 'dbv6-static-shell-v4';
 const SHELL_URLS = [
   './index.html',
   './client-config.js',

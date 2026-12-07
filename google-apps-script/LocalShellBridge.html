@@ -20,6 +20,7 @@
     const SERVER_METHODS = Object.freeze({
       checkLogin: (runner, args) => runner.checkLogin(...args),
       getJournalProtocolVersion: (runner) => runner.getJournalProtocolVersion(),
+      logOperation: (runner, args) => runner.logOperation(...args),
       loadAthleteDirectoryForClient: (runner, args) => runner.loadAthleteDirectoryForClient(...args),
       logPageOpen: (runner, args) => runner.logPageOpen(...args),
       logAuthAttempt: (runner, args) => runner.logAuthAttempt(...args),

@@ -12,7 +12,10 @@ const read = relativePath => fs.readFileSync(path.join(ROOT, relativePath), 'utf
 test('transport errors use a short message while diagnostics retain the original details', () => {
   const source = read('github/static-shell/app.js');
   const extractFunction = name => {
-    const start = source.indexOf('  function ' + name + '(');
+    const start = Math.max(
+      source.indexOf('  function ' + name + '('),
+      source.indexOf('  async function ' + name + '(')
+    );
     assert.notEqual(start, -1, name + ' must exist');
     const end = source.indexOf(String.fromCharCode(10) + '  }', start);
     assert.notEqual(end, -1, name + ' must have a closing brace');
@@ -64,7 +67,7 @@ test('journal retries transient failures with the same event id', async () => {
               return (...args) => {
                 calls += 1;
                 assert.equal(method, 'logUserAction');
-                assert.deepEqual(args, ['session-1', 'Нажал: Тест', 'event-stable']);
+                assert.equal(JSON.stringify(args), JSON.stringify(['session-1', 'Нажал: Тест', 'event-stable']));
                 if (calls === 1) {
                   const error = new Error('LOG_LOCK_BUSY: lock is busy');
                   error.name = 'ScriptError';

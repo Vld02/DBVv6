@@ -11,10 +11,17 @@ const read = relativePath => fs.readFileSync(path.join(ROOT, relativePath), 'utf
 
 test('transport errors use a short message while diagnostics retain the original details', () => {
   const source = read('github/static-shell/app.js');
-  const helperMatch = source.match(/  function getUserFacingErrorMessage\\(message\\) \\{[\\s\\S]*?\\n  \\/);
-  assert.ok(helperMatch, 'the user-facing error formatter must exist');
+  const extractFunction = name => {
+    const start = source.indexOf('  function ' + name + '(');
+    assert.notEqual(start, -1, name + ' must exist');
+    const end = source.indexOf('\\n  }', start);
+    assert.notEqual(end, -1, name + ' must have a closing brace');
+    return source.slice(start, end + 4);
+  };
 
-  const getUserFacingErrorMessage = vm.runInNewContext('(' + helperMatch[0].trim() + ')');
+  const getUserFacingErrorMessage = vm.runInNewContext(
+    '(' + extractFunction('getUserFacingErrorMessage') + ')'
+  );
   const detailedError = 'Failed to fetch: iframe bridge не установил соединение за 20 секунд. Операции не повторяются автоматически.';
   const shortError = 'Ошибка соединения. Попробуйте ещё раз.';
 
@@ -25,20 +32,18 @@ test('transport errors use a short message while diagnostics retain the original
   );
   assert.equal(getUserFacingErrorMessage('Неверный СНИЛС.'), 'Неверный СНИЛС.');
 
-  const setErrorBlock = source.match(/  function setErrorMessage\\([\\s\\S]*?\\n  \\/);
-  const toastBlock = source.match(/  function showToast\\([\\s\\S]*?\\n  \\/);
-  assert.ok(setErrorBlock && toastBlock, 'both error display paths must be covered');
+  const setErrorBlock = extractFunction('setErrorMessage');
+  const toastBlock = extractFunction('showToast');
   assert.ok(
-    setErrorBlock[0].indexOf('logUserMessage(text, type, sessionId)') <
-      setErrorBlock[0].indexOf('getUserFacingErrorMessage(text)'),
+    setErrorBlock.indexOf('logUserMessage(text, type, sessionId)') <
+      setErrorBlock.indexOf('getUserFacingErrorMessage(text)'),
     'the full error must be logged before simplifying the visible message'
   );
   assert.ok(
-    toastBlock[0].includes('logUserMessage(text, \'error\')'),
+    toastBlock.includes("logUserMessage(text, 'error')"),
     'toast diagnostics must keep the original error text'
   );
 });
-
 test('static fallback configuration contains current DBVv6 labels and public links', () => {
   const window = {};
   vm.runInNewContext(read('github/static-shell/client-config.js'), { window }, {

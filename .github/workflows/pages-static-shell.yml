@@ -61,6 +61,8 @@ jobs:
           node --check github/static-shell/app.js
           node --check github/static-shell/sw.js
           node --check github/legacy-static-shell-sw.js
+          node --check < google-apps-script/Code.gs
+          node --check < google-apps-script/Config.gs
 
       - name: Run static shell and bridge tests
         run: node --test .github/scripts/static-shell-local-first.test.cjs

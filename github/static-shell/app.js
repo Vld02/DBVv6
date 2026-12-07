@@ -31,6 +31,8 @@
   // исключительно данные отдельной, успешно подтверждённой сессии.
   let currentAuthSession = null;
   let authRequestSequence = 0;
+  let automaticLoginStarted = false;
+  let automaticLoginConnectionHandler = null;
   let selectedAthleteAdminFio = '';
 
   function clearExpiredDocumentAthleteDirectory() {
@@ -1164,9 +1166,46 @@
     if (resultContainer) resultContainer.replaceChildren();
   }
 
+  function cancelPendingAutomaticLogin() {
+    if (automaticLoginConnectionHandler) {
+      window.removeEventListener('dbv6:bridge-connected', automaticLoginConnectionHandler);
+      automaticLoginConnectionHandler = null;
+    }
+    automaticLoginStarted = true;
+  }
+
+  function startAutomaticLoginWhenBridgeReady() {
+    if (automaticLoginStarted) return;
+
+    const startWhenReady = () => {
+      const bridge = window.DBV6Bridge;
+      if (!bridge || typeof bridge.isConnected !== 'function' || !bridge.isConnected()) return;
+
+      if (automaticLoginConnectionHandler) {
+        window.removeEventListener('dbv6:bridge-connected', automaticLoginConnectionHandler);
+        automaticLoginConnectionHandler = null;
+      }
+      if (automaticLoginStarted) return;
+
+      automaticLoginStarted = true;
+      loginDocs({ automatic: true });
+    };
+
+    if (window.DBV6Bridge &&
+        typeof window.DBV6Bridge.isConnected === 'function' &&
+        window.DBV6Bridge.isConnected()) {
+      startWhenReady();
+      return;
+    }
+
+    automaticLoginConnectionHandler = startWhenReady;
+    window.addEventListener('dbv6:bridge-connected', startWhenReady);
+  }
+
   function loginDocs(options = {}) {
     clearExpiredDocumentAthleteDirectory();
     const automatic = options.automatic === true;
+    if (!automatic) cancelPendingAutomaticLogin();
     const requestId = ++authRequestSequence;
     dom.error.textContent = '';
     stopAuthLoading();
@@ -1914,9 +1953,9 @@
     // Панель может появиться сразу по кэшу предыдущей успешной проверки,
     // но серверная авторизация ниже обязательно перепроверит актуальные права.
     applyCachedTrainingFillAccess();
-    // Автоматическая процедура запускается при каждом открытии сайта.
-    // При пустых ФИО или дате она только создаст строку журнала, без авторизации.
-    loginDocs({ automatic: true });
+    // Автоматический вход запускается только после готовности iframe-моста.
+    // Ручная попытка входа отменяет ожидающий автозапуск.
+    startAutomaticLoginWhenBridgeReady();
   };
 
   if (document.readyState === 'loading') {

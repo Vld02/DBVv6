@@ -47,6 +47,126 @@ test('transport errors use a short message while diagnostics retain the original
     'toast diagnostics must keep the original error text'
   );
 });
+
+test('automatic login waits for a ready bridge, starts once, and yields to manual login', () => {
+  const source = read('github/static-shell/app.js');
+  const extractFunction = name => {
+    const start = source.indexOf('  function ' + name + '(');
+    assert.notEqual(start, -1, name + ' must exist');
+    const end = source.indexOf(String.fromCharCode(10) + '  }', start);
+    assert.notEqual(end, -1, name + ' must have a closing brace');
+    return source.slice(start, end + 4);
+  };
+
+  const program = [
+    'let automaticLoginStarted = false;',
+    'let automaticLoginConnectionHandler = null;',
+    'const calls = [];',
+    'function loginDocs(options) { calls.push(options); }',
+    extractFunction('cancelPendingAutomaticLogin'),
+    extractFunction('startAutomaticLoginWhenBridgeReady'),
+    '({ startAutomaticLoginWhenBridgeReady, cancelPendingAutomaticLogin, calls })'
+  ].join('\n');
+
+  const createEnvironment = () => {
+    const listeners = new Map();
+    const bridge = { ready: false, isConnected() { return this.ready; } };
+    const window = {
+      DBV6Bridge: bridge,
+      addEventListener(type, callback) {
+        const entries = listeners.get(type) || [];
+        entries.push(callback);
+        listeners.set(type, entries);
+      },
+      removeEventListener(type, callback) {
+        listeners.set(type, (listeners.get(type) || []).filter(item => item !== callback));
+      },
+      dispatch(type) {
+        for (const callback of [...(listeners.get(type) || [])]) callback({ type });
+      }
+    };
+    return {
+      window,
+      api: vm.runInNewContext(program, { window }),
+    };
+  };
+
+  const normal = createEnvironment();
+  normal.api.startAutomaticLoginWhenBridgeReady();
+  assert.equal(normal.api.calls.length, 0, 'automatic login must not start before the bridge handshake');
+  normal.window.dispatch('dbv6:bridge-connected');
+  assert.equal(normal.api.calls.length, 0, 'a stale connection event must not start login');
+  normal.window.DBV6Bridge.ready = true;
+  normal.window.dispatch('dbv6:bridge-connected');
+  normal.window.dispatch('dbv6:bridge-connected');
+  assert.equal(normal.api.calls.length, 1, 'duplicate ready events must not start a second automatic login');
+  assert.equal(normal.api.calls[0].automatic, true);
+
+  const manual = createEnvironment();
+  manual.api.startAutomaticLoginWhenBridgeReady();
+  manual.api.cancelPendingAutomaticLogin();
+  manual.window.DBV6Bridge.ready = true;
+  manual.window.dispatch('dbv6:bridge-connected');
+  assert.equal(manual.api.calls.length, 0, 'manual login must cancel the pending automatic login');
+
+  const loginFunction = extractFunction('loginDocs');
+  assert.ok(
+    loginFunction.includes('if (!automatic) cancelPendingAutomaticLogin();'),
+    'the real login entry point must cancel a pending automatic attempt when the user submits manually'
+  );
+});
+
+test('timed-out public-config JSONP callback safely absorbs a late response', async () => {
+  const source = read('github/static-shell/bootstrap.js');
+  const start = source.indexOf('  function requestPublicConfig(baseUrl) {');
+  const end = source.indexOf('\n  async function refreshPublicConfigCache()', start);
+  assert.ok(start >= 0 && end > start, 'requestPublicConfig must exist');
+  const requestSource = source.slice(start, end).trim();
+
+  const timers = new Map();
+  let nextTimerId = 0;
+  let appendedScript = null;
+  const window = {
+    setTimeout(callback, ms) {
+      const id = ++nextTimerId;
+      timers.set(id, { callback, ms });
+      return id;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    }
+  };
+  const document = {
+    createElement() {
+      return { remove() { this.removed = true; } };
+    },
+    head: {
+      appendChild(script) { appendedScript = script; }
+    }
+  };
+  const requestPublicConfig = vm.runInNewContext(
+    '(' + requestSource + ')',
+    { window, document, URL, Promise, Error, Date, Math }
+  );
+
+  const request = requestPublicConfig('https://script.google.com/macros/s/test/exec')
+    .then(() => null, error => error);
+  const timeoutEntry = [...timers.entries()].find(([, timer]) => timer.ms === 12000);
+  assert.ok(timeoutEntry, 'the public-config timeout must be registered');
+  timers.delete(timeoutEntry[0]);
+  timeoutEntry[1].callback();
+
+  const error = await request;
+  assert.equal(error.name, 'TimeoutError');
+  assert.equal(appendedScript.removed, true);
+
+  const callbackExpression = new URL(appendedScript.src).searchParams.get('callback');
+  const callbackName = callbackExpression.replace(/^window\./, '');
+  assert.equal(typeof window[callbackName], 'function', 'a guard must remain until a late response arrives');
+  assert.doesNotThrow(() => window[callbackName]({ ok: true, config: {} }));
+  assert.equal(window[callbackName], undefined, 'the guard must remove itself after absorbing a late response');
+});
+
 test('journal outbox persists events across reload and removes them only after an explicit acknowledgement', async () => {
   const source = read('github/static-shell/app.js');
   const extractFunction = name => {
@@ -498,7 +618,7 @@ test('service worker caches only the exact static shell files', async () => {
   const env = createServiceWorkerEnvironment();
   await env.install();
 
-  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv6-static-shell-v2']);
+  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv6-static-shell-v3']);
   assert.deepEqual(Array.from(env.cachedAssets), [
     './index.html',
     './client-config.js',
@@ -566,12 +686,14 @@ test('service worker activation removes stale shell caches and claims clients', 
     'dbv6-static-shell-v0',
     'dbv6-static-shell-v1',
     'dbv6-static-shell-v2',
+    'dbv6-static-shell-v3',
     'unrelated-cache'
   ]);
 
   assert.deepEqual(Array.from(env.deletedCaches), [
     'dbv6-static-shell-v0',
-    'dbv6-static-shell-v1'
+    'dbv6-static-shell-v1',
+    'dbv6-static-shell-v2'
   ]);
   assert.equal(env.clientsClaimed, true);
 });

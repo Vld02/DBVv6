@@ -150,13 +150,23 @@
       let finished = false;
       let timer = 0;
 
+      function clearCallback() {
+        try { delete window[callbackName]; }
+        catch (_) { window[callbackName] = undefined; }
+      }
+
       function finish(error, result) {
         if (finished) return;
         finished = true;
         window.clearTimeout(timer);
         script.remove();
-        try { delete window[callbackName]; }
-        catch (_) { window[callbackName] = undefined; }
+        if (error && error.name === 'TimeoutError') {
+          // Поздний JSONP-ответ всё ещё может выполнить callback после тайм-аута.
+          // Оставляем одноразовую заглушку, которая безопасно удалит себя при вызове.
+          window[callbackName] = () => clearCallback();
+        } else {
+          clearCallback();
+        }
         if (error) reject(error);
         else resolve(result);
       }
@@ -172,10 +182,11 @@
         if (!finished) finish(new Error('Сервер не вернул публичную конфигурацию.'));
       };
 
-      timer = window.setTimeout(
-        () => finish(new Error('Истекло время ожидания публичной конфигурации.')),
-        12000
-      );
+      timer = window.setTimeout(() => {
+        const error = new Error('Истекло время ожидания публичной конфигурации.');
+        error.name = 'TimeoutError';
+        finish(error);
+      }, 12000);
       document.head.appendChild(script);
     });
   }

@@ -210,11 +210,9 @@ function getLogSheet() {
   if (!sheet) return null;
 
   if (sheet.getLastRow() === 0) {
-    appendSessionLogRow_(sheet, {
-      login: '', password: '', snils: '',
-      clientInfo: {},
-      sessionId: ''
-    }, false);
+    const headerRange = sheet.getRange(1, 1, 1, LOG_COLUMNS.length);
+    headerRange.setNumberFormat('@').setValues([LOG_COLUMNS]);
+    setLogRowWrapping_(headerRange);
   } else {
     const width = Math.max(sheet.getLastColumn(), LOG_COLUMNS.length);
     const currentHeader = sheet.getRange(1, 1, 1, width).getValues()[0];
@@ -485,12 +483,69 @@ function ensureSessionLogRow_(sheet, payload = {}, sessionId = '', addInitialEve
 }
 
 /**
- * Добавляет событие в указанную колонку и создаёт для него отдельную отметку времени.
+ * Выполняет запись журнала под общей блокировкой.
+ * При занятой таблице ошибка передаётся клиенту для безопасного повтора.
  */
-function appendSessionLogPart_(sheet, rowIndex, columnName, text) {
+function withLogLock_(callback) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(LOG_CONFIG.lockWaitMs);
+  } catch (error) {
+    throw new Error('LOG_LOCK_BUSY: не удалось получить блокировку журнала за ' +
+      LOG_CONFIG.lockWaitMs + ' мс.');
+  }
+
+  try {
+    return callback();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Ключ идемпотентности отдельного события журнала. */
+function getLogEventCacheKey_(eventId) {
+  const value = String(eventId || '').trim();
+  return value ? 'access-log-event:' + value.slice(0, 120) : '';
+}
+
+function isLogEventProcessed_(eventId) {
+  const key = getLogEventCacheKey_(eventId);
+  if (!key) return false;
+  try {
+    return CacheService.getScriptCache().get(key) === '1';
+  } catch (error) {
+    Logger.log('Не удалось проверить повтор события журнала: ' + error.message);
+    return false;
+  }
+}
+
+function rememberLogEvent_(eventId) {
+  const key = getLogEventCacheKey_(eventId);
+  if (!key) return;
+  try {
+    CacheService.getScriptCache().put(key, '1', 21600);
+  } catch (error) {
+    Logger.log('Не удалось сохранить маркер события журнала: ' + error.message);
+  }
+}
+
+/**
+ * Добавляет событие в указанную колонку и создаёт для него отдельную отметку времени.
+ * eventId защищает от дублей, если сервер записал событие, но ответ потерялся.
+ */
+function appendSessionLogPart_(sheet, rowIndex, columnName, text, eventId = '') {
   const value = String(text || '').trim();
-  if (!sheet || rowIndex < 2 || !value) return;
-  appendSessionLogEvent_(sheet, rowIndex, { [columnName]: value });
+  if (!value) return true;
+  if (!sheet || rowIndex < 2) throw new Error('LOG_ROW_INVALID: строка журнала не найдена.');
+  if (!LOG_COLUMNS.includes(columnName) || LOG_CONFIG.SINGLE_VALUE_COLUMNS.includes(columnName)) {
+    throw new Error('LOG_COLUMN_INVALID: недопустимый столбец журнала.');
+  }
+  if (isLogEventProcessed_(eventId)) return true;
+
+  const written = appendSessionLogEvent_(sheet, rowIndex, { [columnName]: value });
+  if (!written) throw new Error('LOG_EVENT_NOT_WRITTEN: событие не добавлено в таблицу.');
+  rememberLogEvent_(eventId);
+  return true;
 }
 
 /**
@@ -550,84 +605,61 @@ function appendSessionLogEvent_(sheet, rowIndex, parts = {}) {
     range.getCell(1, i + 1).setRichTextValue(buildLogRichText(linesByColumn[i]));
   }
 
+  return true;
 }
 
 /** Добавляет действие пользователя. */
-
-function logUserAction(sessionId, action) {
-  if (!String(sessionId || '').trim()) return;
-
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) return;
-
-  try {
+function logUserAction(sessionId, action, eventId = '') {
+  if (!String(sessionId || '').trim()) return true;
+  return withLogLock_(() => {
     const sheet = getLogSheet();
-    if (!sheet) return;
+    if (!sheet) throw new Error('LOG_SHEET_MISSING: лист журнала «' + CONFIG.LOG_SHEET_NAME + '» не найден.');
     const rowIndex = ensureSessionLogRow_(sheet, {}, sessionId);
-    if (rowIndex >= 2) appendSessionLogPart_(sheet, rowIndex, 'Действие пользователя', action);
-  } finally {
-    lock.releaseLock();
-  }
+    if (rowIndex < 2) throw new Error('LOG_ROW_INVALID: не удалось получить строку журнала.');
+    return appendSessionLogPart_(sheet, rowIndex, 'Действие пользователя', action, eventId);
+  });
 }
 
 /** Добавляет результат действия / серверного ответа. */
-function logSessionResult(sessionId, result) {
-  if (!String(sessionId || '').trim()) return;
-
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) return;
-
-  try {
+function logSessionResult(sessionId, result, eventId = '') {
+  if (!String(sessionId || '').trim()) return true;
+  return withLogLock_(() => {
     const sheet = getLogSheet();
-    if (!sheet) return;
+    if (!sheet) throw new Error('LOG_SHEET_MISSING: лист журнала «' + CONFIG.LOG_SHEET_NAME + '» не найден.');
     const rowIndex = ensureSessionLogRow_(sheet, {}, sessionId);
-    if (rowIndex >= 2) appendSessionLogPart_(sheet, rowIndex, 'Результат действия', result);
-  } finally {
-    lock.releaseLock();
-  }
+    if (rowIndex < 2) throw new Error('LOG_ROW_INVALID: не удалось получить строку журнала.');
+    return appendSessionLogPart_(sheet, rowIndex, 'Результат действия', result, eventId);
+  });
 }
 
 /** Добавляет локальное сохранение в отдельную колонку. */
-function logLocalData(sessionId, localData) {
-  if (!String(sessionId || '').trim()) return;
-
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) return;
-
-  try {
+function logLocalData(sessionId, localData, eventId = '') {
+  if (!String(sessionId || '').trim()) return true;
+  return withLogLock_(() => {
     const sheet = getLogSheet();
-    if (!sheet) return;
+    if (!sheet) throw new Error('LOG_SHEET_MISSING: лист журнала «' + CONFIG.LOG_SHEET_NAME + '» не найден.');
     const rowIndex = ensureSessionLogRow_(sheet, {}, sessionId);
-    if (rowIndex >= 2) appendSessionLogPart_(sheet, rowIndex, 'Локальные данные', localData);
-  } finally {
-    lock.releaseLock();
-  }
+    if (rowIndex < 2) throw new Error('LOG_ROW_INVALID: не удалось получить строку журнала.');
+    return appendSessionLogPart_(sheet, rowIndex, 'Локальные данные', localData, eventId);
+  });
 }
 
-/** Создаёт строку только для нового открытия сайта. */
+/** Создаёт строку только для нового открытия сайта. Повтор с тем же sessionId безопасен. */
 function logPageOpen(payload = {}, sessionId = '', addInitialEvent = true) {
   const totalStartedAt = Date.now();
   const normalizedSessionId = String(sessionId || '').trim();
-  if (!normalizedSessionId) return;
+  if (!normalizedSessionId) return true;
 
-  const lockStartedAt = Date.now();
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) {
-    logStage('Журнал открытия: не удалось получить блокировку', lockStartedAt);
-    return;
-  }
-  logStage('Журнал открытия: получение блокировки', lockStartedAt);
-
-  try {
+  return withLogLock_(() => {
     const sheetStartedAt = Date.now();
     const sheet = getLogSheet();
     logStage('Журнал открытия: подготовка листа', sheetStartedAt);
-    if (!sheet) return;
+    if (!sheet) throw new Error('LOG_SHEET_MISSING: лист журнала «' + CONFIG.LOG_SHEET_NAME + '» не найден.');
 
     const lookupStartedAt = Date.now();
     const existingRow = findSessionLogRow_(sheet, normalizedSessionId);
     logStage('Журнал открытия: поиск существующей строки', lookupStartedAt);
-    if (existingRow >= 2) return;
+    if (existingRow >= 2) return true;
 
     const appendStartedAt = Date.now();
     const rowIndex = appendSessionLogRow_(sheet, {
@@ -639,83 +671,73 @@ function logPageOpen(payload = {}, sessionId = '', addInitialEvent = true) {
     const cacheStartedAt = Date.now();
     rememberSessionLogRow_(normalizedSessionId, rowIndex);
     logStage('Журнал открытия: сохранение номера строки в кэш', cacheStartedAt);
-  } finally {
-    lock.releaseLock();
     logStage('Журнал открытия: всё выполнение', totalStartedAt);
-  }
+    return true;
+  });
 }
 
 /**
  * Дописывает IP в уже созданную строку сессии.
  * Вызывается отдельно после фонового получения IP и не участвует в авторизации.
  */
-function updateSessionLogIp(sessionId, ip) {
+function updateSessionLogIp(sessionId, ip, eventId = '') {
   const normalizedSessionId = String(sessionId || '').trim();
   const normalizedIp = String(ip || '').trim();
-  if (!normalizedSessionId || !normalizedIp) return false;
+  if (!normalizedSessionId || !normalizedIp) return true;
 
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) return false;
-
-  try {
-    // Строка уже должна быть создана основным запросом. Здесь не запускаем
-    // полную подготовку/нормализацию журнала повторно.
-    const sheet = getSheet(CONFIG.LOG_SHEET_NAME, true);
-    if (!sheet) return false;
+  return withLogLock_(() => {
+    // Строка создаётся предыдущим элементом клиентской очереди.
+    const sheet = getSheet(CONFIG.LOG_SHEET_NAME, false);
+    if (!sheet) throw new Error('LOG_SHEET_MISSING: лист журнала «' + CONFIG.LOG_SHEET_NAME + '» не найден.');
     const rowIndex = findSessionLogRow_(sheet, normalizedSessionId);
-    if (rowIndex < 2) return false;
+    if (rowIndex < 2) throw new Error('LOG_SESSION_NOT_FOUND: строка сессии ещё не создана.');
     setLogSingleValueIfBlank_(sheet, rowIndex, 'IP', normalizedIp);
+    if (eventId) rememberLogEvent_(eventId);
     return true;
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 /** Логирует результат авторизации, но не silent-проверки. */
 function logAuthAttempt(payload = {}) {
-  if (payload.clientInfo && payload.clientInfo.silent) return;
+  if (payload.clientInfo && payload.clientInfo.silent) return true;
 
   const totalStartedAt = Date.now();
-  const lockStartedAt = Date.now();
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) {
-    logStage('Журнал результата авторизации: блокировка не получена', lockStartedAt);
-    return;
-  }
-  logStage('Журнал результата авторизации: получение блокировки', lockStartedAt);
-
-  try {
+  return withLogLock_(() => {
     const sheetStartedAt = Date.now();
     const sheet = getLogSheet();
     logStage('Журнал результата авторизации: подготовка листа', sheetStartedAt);
-    if (!sheet) return;
+    if (!sheet) throw new Error('LOG_SHEET_MISSING: лист журнала «' + CONFIG.LOG_SHEET_NAME + '» не найден.');
 
     const rowLookupStartedAt = Date.now();
     const rowIndex = ensureSessionLogRow_(sheet, payload, payload.sessionId, payload.createOpening === true);
     logStage('Журнал результата авторизации: поиск строки сессии', rowLookupStartedAt);
-    if (rowIndex >= 2) {
+    if (rowIndex < 2) throw new Error('LOG_ROW_INVALID: не удалось получить строку журнала.');
+
+    const eventId = String(payload.eventId || '').trim();
+    if (!isLogEventProcessed_(eventId)) {
       const adminStartedAt = Date.now();
-      // Администратор — однократное поле. Авторизация может определить его
-      // уже после создания строки открытия сайта; заполняем только пустую ячейку.
+      // Администратор — однократное поле. Заполняем только пустую ячейку.
       setLogSingleValueIfBlank_(sheet, rowIndex, 'Администратор', payload.adminFio);
       logStage('Журнал результата авторизации: запись администратора', adminStartedAt);
 
       const eventStartedAt = Date.now();
-      appendSessionLogEvent_(sheet, rowIndex, {
+      const written = appendSessionLogEvent_(sheet, rowIndex, {
         'Результат действия': payload.status
       });
+      if (!written) throw new Error('LOG_EVENT_NOT_WRITTEN: результат авторизации не записан.');
+      rememberLogEvent_(eventId);
       logStage('Журнал результата авторизации: запись результата', eventStartedAt);
     }
-  } finally {
-    lock.releaseLock();
+
     logStage('Журнал результата авторизации: всё выполнение', totalStartedAt);
-  }
+    return true;
+  });
 }
 
 /** Совместимый серверный вход для событий навигации. */
-function logSectionVisit(sessionId, section) {
+function logSectionVisit(sessionId, section, eventId = '') {
   const sectionName = APP_CONFIG.SECTION_NAMES[section] || section;
-  logUserAction(sessionId, `Перешёл в раздел ${sectionName}`);
+  return logUserAction(sessionId, `Перешёл в раздел ${sectionName}`, eventId);
 }
 
 function logFillFormClick(sessionId) {

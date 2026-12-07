@@ -1175,7 +1175,7 @@
   }
 
   function startAutomaticLoginWhenBridgeReady() {
-    if (automaticLoginStarted) return;
+    if (automaticLoginStarted || automaticLoginConnectionHandler) return;
 
     const startWhenReady = () => {
       const bridge = window.DBV6Bridge;

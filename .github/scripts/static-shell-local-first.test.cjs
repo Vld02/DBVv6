@@ -93,6 +93,7 @@ test('automatic login waits for a ready bridge, starts once, and yields to manua
 
   const normal = createEnvironment();
   normal.api.startAutomaticLoginWhenBridgeReady();
+  normal.api.startAutomaticLoginWhenBridgeReady();
   assert.equal(normal.api.calls.length, 0, 'automatic login must not start before the bridge handshake');
   normal.window.dispatch('dbv6:bridge-connected');
   assert.equal(normal.api.calls.length, 0, 'a stale connection event must not start login');

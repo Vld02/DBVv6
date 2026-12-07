@@ -50,7 +50,10 @@ test('transport errors use a short message while diagnostics retain the original
 test('journal retries transient failures with the same event id', async () => {
   const source = read('github/static-shell/app.js');
   const extractFunction = name => {
-    const start = source.indexOf('  function ' + name + '(');
+    const start = Math.max(
+      source.indexOf('  function ' + name + '('),
+      source.indexOf('  async function ' + name + '(')
+    );
     assert.notEqual(start, -1, name + ' must exist');
     const end = source.indexOf(String.fromCharCode(10) + '  }', start);
     assert.notEqual(end, -1, name + ' must have a closing brace');
@@ -97,7 +100,7 @@ test('journal retries transient failures with the same event id', async () => {
     extractFunction('waitForLogRetry'),
     extractFunction('sendLogRequestWithRetry'),
     'sendLogRequestWithRetry;'
-  ].join('\\n');
+  ].join('\n');
   const sendLogRequestWithRetry = vm.runInNewContext(sourceText, sandbox);
   await sendLogRequestWithRetry('logUserAction', ['session-1', 'Нажал: Тест'], 'event-stable');
 
@@ -107,14 +110,14 @@ test('journal retries transient failures with the same event id', async () => {
 test('server journal writes wait for the lock, confirm success, and support idempotent retries', () => {
   const source = read('google-apps-script/Code.gs');
   const config = read('google-apps-script/Config.gs');
-  assert.match(config, /lockWaitMs:\\s*10000/);
-  assert.match(source, /function withLogLock_\\(callback\\)[\\s\\S]*?lock\\.waitLock\\(LOG_CONFIG\\.lockWaitMs\\)/);
-  assert.match(source, /function isLogEventProcessed_\\(eventId\\)/);
-  assert.match(source, /function rememberLogEvent_\\(eventId\\)/);
-  assert.match(source, /function logUserAction\\(sessionId, action, eventId = ''\\)/);
-  assert.match(source, /function logSessionResult\\(sessionId, result, eventId = ''\\)/);
-  assert.match(source, /function logLocalData\\(sessionId, localData, eventId = ''\\)/);
-  assert.match(source, /headerRange\\.setNumberFormat\\('@'\\)\\.setValues\\(\\[LOG_COLUMNS\\]\\)/);
+  assert.match(config, /lockWaitMs:\s*10000/);
+  assert.match(source, /function withLogLock_\(callback\)[\s\S]*?lock\.waitLock\(LOG_CONFIG\.lockWaitMs\)/);
+  assert.match(source, /function isLogEventProcessed_\(eventId\)/);
+  assert.match(source, /function rememberLogEvent_\(eventId\)/);
+  assert.match(source, /function logUserAction\(sessionId, action, eventId = ''\)/);
+  assert.match(source, /function logSessionResult\(sessionId, result, eventId = ''\)/);
+  assert.match(source, /function logLocalData\(sessionId, localData, eventId = ''\)/);
+  assert.match(source, /headerRange\.setNumberFormat\('@'\)\.setValues\(\[LOG_COLUMNS\]\)/);
 
   for (const name of ['logUserAction', 'logSessionResult', 'logLocalData', 'logPageOpen', 'updateSessionLogIp', 'logAuthAttempt']) {
     const start = source.indexOf('function ' + name + '(');
@@ -125,6 +128,7 @@ test('server journal writes wait for the lock, confirm success, and support idem
     assert.equal(block.includes('tryLock(LOG_CONFIG.lockWaitMs)'), false, name + ' must not silently drop an event when busy');
   }
 });
+
 
 test('static fallback configuration contains current DBVv6 labels and public links', () => {
   const window = {};

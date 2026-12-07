@@ -617,7 +617,7 @@ function appendSessionLogEvent_(sheet, rowIndex, parts = {}, eventId = '') {
 
 /** Добавляет действие пользователя. */
 function logUserAction(sessionId, action, eventId = '') {
-  if (!String(sessionId || '').trim()) return true;
+  if (!String(sessionId || '').trim()) return createLogWriteAck_(eventId);
   return withLogLock_(() => {
     const sheet = getLogSheet();
     if (!sheet) throw new Error('LOG_SHEET_MISSING: лист журнала «' + CONFIG.LOG_SHEET_NAME + '» не найден.');
@@ -629,7 +629,7 @@ function logUserAction(sessionId, action, eventId = '') {
 
 /** Добавляет результат действия / серверного ответа. */
 function logSessionResult(sessionId, result, eventId = '') {
-  if (!String(sessionId || '').trim()) return true;
+  if (!String(sessionId || '').trim()) return createLogWriteAck_(eventId);
   return withLogLock_(() => {
     const sheet = getLogSheet();
     if (!sheet) throw new Error('LOG_SHEET_MISSING: лист журнала «' + CONFIG.LOG_SHEET_NAME + '» не найден.');
@@ -641,7 +641,7 @@ function logSessionResult(sessionId, result, eventId = '') {
 
 /** Добавляет локальное сохранение в отдельную колонку. */
 function logLocalData(sessionId, localData, eventId = '') {
-  if (!String(sessionId || '').trim()) return true;
+  if (!String(sessionId || '').trim()) return createLogWriteAck_(eventId);
   return withLogLock_(() => {
     const sheet = getLogSheet();
     if (!sheet) throw new Error('LOG_SHEET_MISSING: лист журнала «' + CONFIG.LOG_SHEET_NAME + '» не найден.');

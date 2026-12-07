@@ -119,6 +119,7 @@ test('journal outbox persists events across reload and removes them only after a
       }
     };
     const timers = [];
+    const diagnostics = [];
     const sandbox = {
       localStorage,
       google: {script:{run:runner}},
@@ -126,11 +127,15 @@ test('journal outbox persists events across reload and removes them only after a
         setTimeout(callback,delay) { timers.push({callback,delay}); return timers.length; },
         clearTimeout() {}
       },
-      console: {warn(){},error(){}},
+      console: {
+        warn(){},
+        error(){},
+        info(...args){ diagnostics.push(args); }
+      },
       Promise,Map,Date,Math,JSON,String,Number,Object,Error
     };
     const api = vm.runInNewContext(program,sandbox);
-    return {api,calls,timers};
+    return {api,calls,timers,diagnostics};
   };
 
   const event = {
@@ -153,7 +158,11 @@ test('journal outbox persists events across reload and removes them only after a
 
   // A page reload creates a new JS context but sees the same localStorage entry.
   // An ambiguous/missing server reply must leave it queued with the same ID.
-  const newServer = makeContext({replies:[undefined,{ok:true,eventId:'stable-event-1'}]});
+  const newServer = makeContext({replies:[
+    undefined,
+    {ok:true,eventId:'another-event'},
+    {ok:true,eventId:'stable-event-1'}
+  ]});
   await newServer.api.drainLogOutbox(true);
   assert.equal(newServer.calls.length,1);
   assert.deepEqual(Array.from(newServer.calls[0]),['session-1','Нажал: Тест','stable-event-1']);
@@ -162,7 +171,14 @@ test('journal outbox persists events across reload and removes them only after a
   await newServer.api.drainLogOutbox(true);
   assert.equal(newServer.calls.length,2,'the same event must be retried after an ambiguous reply');
   assert.deepEqual(Array.from(newServer.calls[1]),['session-1','Нажал: Тест','stable-event-1']);
-  assert.equal(newServer.api.getLogOutboxEntries().length,0,'only explicit acknowledgement may remove the event');
+  assert.equal(newServer.api.getLogOutboxEntries().length,1,'an acknowledgement with another eventId must not remove the event');
+
+  await newServer.api.drainLogOutbox(true);
+  assert.equal(newServer.calls.length,3,'the same event must be retried after an eventId mismatch');
+  assert.deepEqual(Array.from(newServer.calls[2]),['session-1','Нажал: Тест','stable-event-1']);
+  assert.equal(newServer.api.getLogOutboxEntries().length,0,'only an acknowledgement for the same eventId may remove the event');
+  assert.equal(newServer.diagnostics.length,1,'successful server acknowledgement must appear in diagnostics');
+  assert.equal(newServer.diagnostics[0][0],'[DBV6_LOG] Сервер подтвердил событие журнала:');
 });
 
 test('server journal stores event IDs permanently and returns explicit acknowledgements', () => {
@@ -170,6 +186,7 @@ test('server journal stores event IDs permanently and returns explicit acknowled
   const config = read('google-apps-script/Config.gs');
   const serverBridge = read('google-apps-script/LocalShellBridge.html');
   const clientBridge = read('github/static-shell/bridge-client.js');
+  const appSource = read('github/static-shell/app.js');
 
   assert.match(config,/EVENT_ID_COLUMN:\s*'ID события'/);
   assert.match(config,/'Администратор',\s*'ID события'/);
@@ -178,6 +195,7 @@ test('server journal stores event IDs permanently and returns explicit acknowled
   assert.match(source,/splitLogLines\(sheet\.getRange\(rowIndex,columnIndex \+ 1\)\.getValue\(\)\)/);
   assert.match(source,/range\.setRichTextValues\(\[richTextValues\]\)/);
   assert.match(source,/function createLogWriteAck_\(eventId, duplicate = false\)/);
+  assert.match(source,/function logPageOpen\(payload = \{\}, sessionId = '', addInitialEvent = true, eventId = ''\)/);
   assert.match(source,/function getJournalProtocolVersion\(\)[\s\S]*?return \{ version: 2 \}/);
   assert.doesNotMatch(source,/rememberLogEvent_|getLogEventCacheKey_/);
 
@@ -188,6 +206,21 @@ test('server journal stores event IDs permanently and returns explicit acknowled
     assert.notEqual(end,-1,name + ' must have a closing brace');
     const block = source.slice(start,end + 2);
     assert.equal(block.includes('tryLock(LOG_CONFIG.lockWaitMs)'),false,name + ' must not silently drop an event when busy');
+  }
+
+  assert.match(appSource,/enqueueLog\('logPageOpen',\s*\[openingPayload,\s*attemptSessionId,\s*true\]\)/,
+    'logPageOpen must pass payload, sessionId and addInitialEvent as three arguments');
+  assert.match(appSource,/result\.ok === true && result\.eventId === entry\.eventId/,
+    'client must accept only the acknowledgement for the exact eventId');
+  assert.match(appSource,/\[DBV6_LOG\] Сервер подтвердил событие журнала:/,
+    'successful journal writes must produce a safe diagnostic');
+
+  for (const name of ['logUserAction','logSessionResult','logLocalData']) {
+    const start = source.indexOf('function ' + name + '(');
+    const end = source.indexOf(String.fromCharCode(10) + '}',start);
+    const block = source.slice(start,end + 2);
+    assert.match(block,/return createLogWriteAck_\(eventId\)/,
+      name + ' must return a protocol acknowledgement when sessionId is empty');
   }
 
   assert.match(serverBridge,/getJournalProtocolVersion:\s*\(runner\)\s*=>\s*runner\.getJournalProtocolVersion\(\)/);
@@ -461,7 +494,7 @@ test('service worker caches only the exact static shell files', async () => {
   const env = createServiceWorkerEnvironment();
   await env.install();
 
-  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv6-static-shell-v1']);
+  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv6-static-shell-v2']);
   assert.deepEqual(Array.from(env.cachedAssets), [
     './index.html',
     './client-config.js',
@@ -534,7 +567,7 @@ test('service worker activation removes stale shell caches and claims clients', 
 
   assert.deepEqual(Array.from(env.deletedCaches), [
     'dbv6-static-shell-v0',
-    'dbv6-static-shell-v2'
+    'dbv6-static-shell-v1'
   ]);
   assert.equal(env.clientsClaimed, true);
 });

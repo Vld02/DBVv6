@@ -1732,13 +1732,18 @@
         .withFailureHandler(reject)[entry.method](...entry.args, entry.eventId);
     });
 
-    // Старый сервер мог вернуть undefined после молчаливого отказа.
-    // Принимается только новый явный ответ об успешной записи.
-    if (result && typeof result === 'object' && result.ok === true) return result;
+    // Подтверждение принимается только для того же события, которое было отправлено.
+    // Это не позволяет удалить очередь по ответу с чужим или потерянным eventId.
+    if (result && typeof result === 'object' &&
+        result.ok === true && result.eventId === entry.eventId) return result;
 
-    const error = new Error(result === false
-      ? 'LOG_WRITE_REJECTED: сервер не подтвердил сохранение события.'
-      : 'LOG_ACK_MISSING: сервер не вернул подтверждение сохранения события.');
+    const hasMismatchedEventId = Boolean(result && typeof result === 'object' &&
+      result.ok === true && result.eventId !== entry.eventId);
+    const error = new Error(hasMismatchedEventId
+      ? 'LOG_ACK_EVENT_ID_MISMATCH: сервер подтвердил другое событие.'
+      : result === false
+        ? 'LOG_WRITE_REJECTED: сервер не подтвердил сохранение события.'
+        : 'LOG_ACK_MISSING: сервер не вернул подтверждение сохранения события.');
     error.name = 'LogWriteError';
     throw error;
   }
@@ -1776,7 +1781,12 @@
 
         try {
           const acknowledgement = await sendLogRequestOnce(entry);
-          // Событие удаляется только после подтверждения сервера.
+          console.info('[DBV6_LOG] Сервер подтвердил событие журнала:', {
+            method: entry.method,
+            eventId: entry.eventId,
+            duplicate: acknowledgement.duplicate === true
+          });
+          // Событие удаляется только после подтверждения того же eventId.
           removeLogOutboxEntry(entry.eventId);
           const resolve = logOutboxWaiters.get(entry.eventId);
           if (resolve) resolve(acknowledgement);

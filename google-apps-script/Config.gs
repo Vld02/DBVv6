@@ -95,7 +95,7 @@ const LOG_CONFIG = Object.freeze({
     'Логин', 'Пароль', 'СНИЛС', 'IP', 'Устройство', 'Браузер', 'Администратор'
   ]),
   // Ожидание записи журнала, миллисекунд:
-  lockWaitMs: 1000
+  lockWaitMs: 10000
 });
 const LOG_COLUMNS = LOG_CONFIG.COLUMNS;
 

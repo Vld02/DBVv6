@@ -14,7 +14,7 @@ test('transport errors use a short message while diagnostics retain the original
   const extractFunction = name => {
     const start = source.indexOf('  function ' + name + '(');
     assert.notEqual(start, -1, name + ' must exist');
-    const end = source.indexOf('\\n  }', start);
+    const end = source.indexOf(String.fromCharCode(10) + '  }', start);
     assert.notEqual(end, -1, name + ' must have a closing brace');
     return source.slice(start, end + 4);
   };

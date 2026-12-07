@@ -9,6 +9,36 @@ const test = require('node:test');
 const ROOT = path.resolve(__dirname, '../..');
 const read = relativePath => fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
 
+test('transport errors use a short message while diagnostics retain the original details', () => {
+  const source = read('github/static-shell/app.js');
+  const helperMatch = source.match(/  function getUserFacingErrorMessage\\(message\\) \\{[\\s\\S]*?\\n  \\/);
+  assert.ok(helperMatch, 'the user-facing error formatter must exist');
+
+  const getUserFacingErrorMessage = vm.runInNewContext('(' + helperMatch[0].trim() + ')');
+  const detailedError = 'Failed to fetch: iframe bridge не установил соединение за 20 секунд. Операции не повторяются автоматически.';
+  const shortError = 'Ошибка соединения. Попробуйте ещё раз.';
+
+  assert.equal(getUserFacingErrorMessage(detailedError), shortError);
+  assert.equal(
+    getUserFacingErrorMessage('Не удалось установить iframe bridge за 20 секунд.'),
+    shortError
+  );
+  assert.equal(getUserFacingErrorMessage('Неверный СНИЛС.'), 'Неверный СНИЛС.');
+
+  const setErrorBlock = source.match(/  function setErrorMessage\\([\\s\\S]*?\\n  \\/);
+  const toastBlock = source.match(/  function showToast\\([\\s\\S]*?\\n  \\/);
+  assert.ok(setErrorBlock && toastBlock, 'both error display paths must be covered');
+  assert.ok(
+    setErrorBlock[0].indexOf('logUserMessage(text, type, sessionId)') <
+      setErrorBlock[0].indexOf('getUserFacingErrorMessage(text)'),
+    'the full error must be logged before simplifying the visible message'
+  );
+  assert.ok(
+    toastBlock[0].includes('logUserMessage(text, \'error\')'),
+    'toast diagnostics must keep the original error text'
+  );
+});
+
 test('static fallback configuration contains current DBVv6 labels and public links', () => {
   const window = {};
   vm.runInNewContext(read('github/static-shell/client-config.js'), { window }, {

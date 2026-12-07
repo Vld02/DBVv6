@@ -19,6 +19,7 @@
     // Каждая функция вызывает конкретный метод через google.script.run.
     const SERVER_METHODS = Object.freeze({
       checkLogin: (runner, args) => runner.checkLogin(...args),
+      getJournalProtocolVersion: (runner) => runner.getJournalProtocolVersion(),
       loadAthleteDirectoryForClient: (runner, args) => runner.loadAthleteDirectoryForClient(...args),
       logPageOpen: (runner, args) => runner.logPageOpen(...args),
       logAuthAttempt: (runner, args) => runner.logAuthAttempt(...args),

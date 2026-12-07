@@ -224,6 +224,11 @@ function getLogSheet() {
     }
   }
 
+  const eventIdColumn = LOG_COLUMNS.indexOf(LOG_CONFIG.EVENT_ID_COLUMN) + 1;
+  if (eventIdColumn > 0 && !sheet.isColumnHiddenByUser(eventIdColumn)) {
+    sheet.hideColumns(eventIdColumn);
+  }
+
   try {
     normalizeExistingLogSingleValueColumns_(sheet);
   } catch (error) {
@@ -427,7 +432,7 @@ function rememberSessionLogRow_(sessionId, rowIndex) {
  * Создаёт одну строку одной сессии.
  * Первоначальные реквизиты записываются один раз и не меняются от последующих запросов.
  */
-function appendSessionLogRow_(sheet, payload = {}, addInitialEvent = true) {
+function appendSessionLogRow_(sheet, payload = {}, addInitialEvent = true, eventId = '') {
   const sessionId = String(payload.sessionId || '').trim();
   const clientInfo = payload.clientInfo || {};
   const rowIndex = sheet.getLastRow() + 1;
@@ -444,7 +449,8 @@ function appendSessionLogRow_(sheet, payload = {}, addInitialEvent = true) {
     addInitialEvent ? 'Открыл сайт' : '',
     addInitialEvent ? (payload.initialResult || 'Зашел на сайт') : '',
     '',
-    payload.adminFio || ''
+    payload.adminFio || '',
+    addInitialEvent ? String(eventId || '') : ''
   ];
 
   getLogSingleValueColumnIndexes_().forEach(columnIndex => {
@@ -502,31 +508,23 @@ function withLogLock_(callback) {
   }
 }
 
-/** Ключ идемпотентности отдельного события журнала. */
-function getLogEventCacheKey_(eventId) {
-  const value = String(eventId || '').trim();
-  return value ? 'access-log-event:' + value.slice(0, 120) : '';
+/** Проверяет номер события в постоянном скрытом столбце той же строки журнала. */
+function isLogEventProcessed_(sheet, rowIndex, eventId) {
+  const normalizedId = String(eventId || '').trim();
+  const columnIndex = LOG_COLUMNS.indexOf(LOG_CONFIG.EVENT_ID_COLUMN);
+  if (!normalizedId || !sheet || rowIndex < 2 || columnIndex < 0) return false;
+
+  const storedIds = splitLogLines(sheet.getRange(rowIndex,columnIndex + 1).getValue());
+  return storedIds.includes(normalizedId);
 }
 
-function isLogEventProcessed_(eventId) {
-  const key = getLogEventCacheKey_(eventId);
-  if (!key) return false;
-  try {
-    return CacheService.getScriptCache().get(key) === '1';
-  } catch (error) {
-    Logger.log('Не удалось проверить повтор события журнала: ' + error.message);
-    return false;
-  }
-}
-
-function rememberLogEvent_(eventId) {
-  const key = getLogEventCacheKey_(eventId);
-  if (!key) return;
-  try {
-    CacheService.getScriptCache().put(key, '1', 21600);
-  } catch (error) {
-    Logger.log('Не удалось сохранить маркер события журнала: ' + error.message);
-  }
+/** Однозначное подтверждение, которое клиент принимает как успешную запись. */
+function createLogWriteAck_(eventId, duplicate = false) {
+  return {
+    ok: true,
+    eventId: String(eventId || ''),
+    duplicate: duplicate === true
+  };
 }
 
 /**
@@ -535,17 +533,19 @@ function rememberLogEvent_(eventId) {
  */
 function appendSessionLogPart_(sheet, rowIndex, columnName, text, eventId = '') {
   const value = String(text || '').trim();
-  if (!value) return true;
+  if (!value) return createLogWriteAck_(eventId);
   if (!sheet || rowIndex < 2) throw new Error('LOG_ROW_INVALID: строка журнала не найдена.');
-  if (!LOG_COLUMNS.includes(columnName) || LOG_CONFIG.SINGLE_VALUE_COLUMNS.includes(columnName)) {
+  if (!LOG_COLUMNS.includes(columnName) || columnName === LOG_CONFIG.EVENT_ID_COLUMN ||
+      LOG_CONFIG.SINGLE_VALUE_COLUMNS.includes(columnName)) {
     throw new Error('LOG_COLUMN_INVALID: недопустимый столбец журнала.');
   }
-  if (isLogEventProcessed_(eventId)) return true;
+  if (isLogEventProcessed_(sheet,rowIndex,eventId)) {
+    return createLogWriteAck_(eventId,true);
+  }
 
-  const written = appendSessionLogEvent_(sheet, rowIndex, { [columnName]: value });
+  const written = appendSessionLogEvent_(sheet,rowIndex,{[columnName]:value},eventId);
   if (!written) throw new Error('LOG_EVENT_NOT_WRITTEN: событие не добавлено в таблицу.');
-  rememberLogEvent_(eventId);
-  return true;
+  return createLogWriteAck_(eventId);
 }
 
 /**
@@ -556,11 +556,15 @@ function appendSessionLogPart_(sheet, rowIndex, columnName, text, eventId = '') 
  * @param {number} rowIndex
  * @param {Object<string, *>} parts Значения по названиям колонок.
  */
-function appendSessionLogEvent_(sheet, rowIndex, parts = {}) {
-  if (!sheet || rowIndex < 2 || !parts || typeof parts !== 'object') return;
+function appendSessionLogEvent_(sheet, rowIndex, parts = {}, eventId = '') {
+  if (!sheet || rowIndex < 2 || !parts || typeof parts !== 'object') return false;
+
+  const eventParts = Object.assign({},parts);
+  const normalizedEventId = String(eventId || '').trim();
+  if (normalizedEventId) eventParts[LOG_CONFIG.EVENT_ID_COLUMN] = normalizedEventId;
 
   const singleValueColumnIndexes = new Set(getLogSingleValueColumnIndexes_());
-  const updates = Object.entries(parts)
+  const updates = Object.entries(eventParts)
     .map(([columnName, rawValue]) => ({
       columnIndex: LOG_COLUMNS.indexOf(columnName),
       value: String(rawValue ?? '').trim()
@@ -568,24 +572,23 @@ function appendSessionLogEvent_(sheet, rowIndex, parts = {}) {
     // Однократные поля устанавливаются только при создании строки.
     .filter(item => item.columnIndex >= 0 && !singleValueColumnIndexes.has(item.columnIndex));
 
-  if (!updates.length) return;
+  if (!updates.length) return false;
 
   const width = LOG_COLUMNS.length;
-  const range = sheet.getRange(rowIndex, 1, 1, width);
+  const range = sheet.getRange(rowIndex,1,1,width);
   const values = range.getValues()[0];
   const now = formatLogDateTime(new Date());
 
-  // Событийные столбцы синхронизируются по общим временным отметкам.
-  // Постоянные поля (логин, дата рождения, СНИЛС, IP, устройство и браузер)
-  // в выравнивании не участвуют и остаются обычными однострочными значениями.
-  const linesByColumn = values.map((cellValue, index) => {
+  // Событийные столбцы, включая скрытые ID, синхронизируются по общим строкам.
+  // Постоянные поля сохраняют своё значение и не участвуют в выравнивании.
+  const linesByColumn = values.map((cellValue,index) => {
     if (singleValueColumnIndexes.has(index)) return null;
-    const formatted = formatLogCellValue(index, cellValue);
+    const formatted = formatLogCellValue(index,cellValue);
     return formatted === '' ? [] : formatted.split('\n');
   });
 
   const eventColumns = linesByColumn.filter(lines => Array.isArray(lines));
-  const currentLineCount = Math.max(...eventColumns.map(lines => lines.length), 0);
+  const currentLineCount = Math.max(...eventColumns.map(lines => lines.length),0);
   linesByColumn.forEach(lines => {
     if (!Array.isArray(lines)) return;
     while (lines.length < currentLineCount) lines.push('');
@@ -596,14 +599,18 @@ function appendSessionLogEvent_(sheet, rowIndex, parts = {}) {
   if (dateTimeColumnIndex >= 0) {
     linesByColumn[dateTimeColumnIndex][linesByColumn[dateTimeColumnIndex].length - 1] = now;
   }
-  updates.forEach(({ columnIndex, value }) => {
+  updates.forEach(({columnIndex,value}) => {
     linesByColumn[columnIndex][linesByColumn[columnIndex].length - 1] = value;
   });
 
-  for (let i = 0; i < width; i++) {
-    if (!Array.isArray(linesByColumn[i])) continue;
-    range.getCell(1, i + 1).setRichTextValue(buildLogRichText(linesByColumn[i]));
-  }
+  // Данные события и его ID сохраняются одним обновлением строки.
+  const richTextValues = linesByColumn.map((lines,index) => {
+    if (Array.isArray(lines)) return buildLogRichText(lines);
+    return SpreadsheetApp.newRichTextValue()
+      .setText(formatLogCellValue(index,values[index]))
+      .build();
+  });
+  range.setRichTextValues([richTextValues]);
 
   return true;
 }
@@ -645,10 +652,10 @@ function logLocalData(sessionId, localData, eventId = '') {
 }
 
 /** Создаёт строку только для нового открытия сайта. Повтор с тем же sessionId безопасен. */
-function logPageOpen(payload = {}, sessionId = '', addInitialEvent = true) {
+function logPageOpen(payload = {}, sessionId = '', addInitialEvent = true, eventId = '') {
   const totalStartedAt = Date.now();
   const normalizedSessionId = String(sessionId || '').trim();
-  if (!normalizedSessionId) return true;
+  if (!normalizedSessionId) return createLogWriteAck_(eventId);
 
   return withLogLock_(() => {
     const sheetStartedAt = Date.now();
@@ -659,20 +666,20 @@ function logPageOpen(payload = {}, sessionId = '', addInitialEvent = true) {
     const lookupStartedAt = Date.now();
     const existingRow = findSessionLogRow_(sheet, normalizedSessionId);
     logStage('Журнал открытия: поиск существующей строки', lookupStartedAt);
-    if (existingRow >= 2) return true;
+    if (existingRow >= 2) return createLogWriteAck_(eventId,true);
 
     const appendStartedAt = Date.now();
     const rowIndex = appendSessionLogRow_(sheet, {
       ...payload,
       sessionId: normalizedSessionId
-    }, addInitialEvent !== false);
+    }, addInitialEvent !== false, addInitialEvent !== false ? eventId : '');
     logStage('Журнал открытия: создание строки', appendStartedAt);
 
     const cacheStartedAt = Date.now();
     rememberSessionLogRow_(normalizedSessionId, rowIndex);
     logStage('Журнал открытия: сохранение номера строки в кэш', cacheStartedAt);
     logStage('Журнал открытия: всё выполнение', totalStartedAt);
-    return true;
+    return createLogWriteAck_(eventId);
   });
 }
 
@@ -683,7 +690,7 @@ function logPageOpen(payload = {}, sessionId = '', addInitialEvent = true) {
 function updateSessionLogIp(sessionId, ip, eventId = '') {
   const normalizedSessionId = String(sessionId || '').trim();
   const normalizedIp = String(ip || '').trim();
-  if (!normalizedSessionId || !normalizedIp) return true;
+  if (!normalizedSessionId || !normalizedIp) return createLogWriteAck_(eventId);
 
   return withLogLock_(() => {
     // Строка создаётся предыдущим элементом клиентской очереди.
@@ -692,14 +699,13 @@ function updateSessionLogIp(sessionId, ip, eventId = '') {
     const rowIndex = findSessionLogRow_(sheet, normalizedSessionId);
     if (rowIndex < 2) throw new Error('LOG_SESSION_NOT_FOUND: строка сессии ещё не создана.');
     setLogSingleValueIfBlank_(sheet, rowIndex, 'IP', normalizedIp);
-    if (eventId) rememberLogEvent_(eventId);
-    return true;
+    return createLogWriteAck_(eventId);
   });
 }
 
 /** Логирует результат авторизации, но не silent-проверки. */
 function logAuthAttempt(payload = {}) {
-  if (payload.clientInfo && payload.clientInfo.silent) return true;
+  if (payload.clientInfo && payload.clientInfo.silent) return createLogWriteAck_(payload.eventId,true);
 
   const totalStartedAt = Date.now();
   return withLogLock_(() => {
@@ -714,23 +720,23 @@ function logAuthAttempt(payload = {}) {
     if (rowIndex < 2) throw new Error('LOG_ROW_INVALID: не удалось получить строку журнала.');
 
     const eventId = String(payload.eventId || '').trim();
-    if (!isLogEventProcessed_(eventId)) {
+    const duplicate = isLogEventProcessed_(sheet,rowIndex,eventId);
+    if (!duplicate) {
       const adminStartedAt = Date.now();
       // Администратор — однократное поле. Заполняем только пустую ячейку.
-      setLogSingleValueIfBlank_(sheet, rowIndex, 'Администратор', payload.adminFio);
-      logStage('Журнал результата авторизации: запись администратора', adminStartedAt);
+      setLogSingleValueIfBlank_(sheet,rowIndex,'Администратор',payload.adminFio);
+      logStage('Журнал результата авторизации: запись администратора',adminStartedAt);
 
       const eventStartedAt = Date.now();
-      const written = appendSessionLogEvent_(sheet, rowIndex, {
-        'Результат действия': payload.status
-      });
+      const written = appendSessionLogEvent_(sheet,rowIndex,{
+        'Результат действия':payload.status
+      },eventId);
       if (!written) throw new Error('LOG_EVENT_NOT_WRITTEN: результат авторизации не записан.');
-      rememberLogEvent_(eventId);
-      logStage('Журнал результата авторизации: запись результата', eventStartedAt);
+      logStage('Журнал результата авторизации: запись результата',eventStartedAt);
     }
 
-    logStage('Журнал результата авторизации: всё выполнение', totalStartedAt);
-    return true;
+    logStage('Журнал результата авторизации: всё выполнение',totalStartedAt);
+    return createLogWriteAck_(eventId,duplicate);
   });
 }
 
@@ -738,6 +744,11 @@ function logAuthAttempt(payload = {}) {
 function logSectionVisit(sessionId, section, eventId = '') {
   const sectionName = APP_CONFIG.SECTION_NAMES[section] || section;
   return logUserAction(sessionId, `Перешёл в раздел ${sectionName}`, eventId);
+}
+
+/** Версия протокола нужна клиенту, чтобы не отправлять очередь старому серверу. */
+function getJournalProtocolVersion() {
+  return { version: 2 };
 }
 
 function logFillFormClick(sessionId) {

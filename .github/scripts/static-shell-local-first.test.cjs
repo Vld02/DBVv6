@@ -47,88 +47,153 @@ test('transport errors use a short message while diagnostics retain the original
     'toast diagnostics must keep the original error text'
   );
 });
-test('journal retries transient failures with the same event id', async () => {
+test('journal outbox persists events across reload and removes them only after an explicit acknowledgement', async () => {
   const source = read('github/static-shell/app.js');
   const extractFunction = name => {
-    const start = Math.max(
+    const candidates = [
       source.indexOf('  function ' + name + '('),
       source.indexOf('  async function ' + name + '(')
-    );
-    assert.notEqual(start, -1, name + ' must exist');
+    ].filter(index => index >= 0);
+    const start = Math.min(...candidates);
+    assert.ok(Number.isFinite(start), name + ' must exist');
     const end = source.indexOf(String.fromCharCode(10) + '  }', start);
     assert.notEqual(end, -1, name + ' must have a closing brace');
-    return source.slice(start, end + 4);
+    return source.slice(start,end + 4);
   };
 
-  let calls = 0;
-  const fakeRun = {
-    withSuccessHandler(success) {
-      return {
-        withFailureHandler(failure) {
-          return new Proxy({}, {
-            get(_target, method) {
-              return (...args) => {
-                calls += 1;
-                assert.equal(method, 'logUserAction');
-                assert.equal(JSON.stringify(args), JSON.stringify(['session-1', 'Нажал: Тест', 'event-stable']));
-                if (calls === 1) {
-                  const error = new Error('LOG_LOCK_BUSY: lock is busy');
-                  error.name = 'ScriptError';
-                  failure(error);
-                } else {
-                  success(true);
-                }
-              };
-            }
-          });
-        }
-      };
-    }
-  };
-
-  const sandbox = {
-    google: { script: { run: fakeRun } },
-    window: { setTimeout(callback) { callback(); return 1; } },
-    console: { warn() {}, error() {} },
-    Promise,
-    Error,
-    String,
-    Math
-  };
-  const sourceText = [
-    extractFunction('isRetryableLogError'),
-    extractFunction('waitForLogRetry'),
-    extractFunction('sendLogRequestWithRetry'),
-    'sendLogRequestWithRetry;'
+  const declarations = [
+    "const LOG_OUTBOX_PREFIX = 'dbv6_log_outbox:';",
+    'const LOG_SERVER_PROTOCOL_VERSION = 2;',
+    'let logOutboxDrainRunning = false;',
+    'let logOutboxDrainRequested = false;',
+    'let logOutboxDrainForceRequested = false;',
+    'let logOutboxRetryTimer = null;',
+    'let logOutboxLastCreatedAt = 0;',
+    'const logOutboxWaiters = new Map();',
+    'let logServerProtocolReady = false;',
+    'let logProtocolCheckPromise = null;'
   ].join('\n');
-  const sendLogRequestWithRetry = vm.runInNewContext(sourceText, sandbox);
-  await sendLogRequestWithRetry('logUserAction', ['session-1', 'Нажал: Тест'], 'event-stable');
+  const functions = [
+    'isRetryableLogError',
+    'calculateLogRetryDelay',
+    'scheduleLogOutboxDrain',
+    'getLogOutboxEntries',
+    'persistLogOutboxEntry',
+    'removeLogOutboxEntry',
+    'ensureLogServerProtocol',
+    'sendLogRequestOnce',
+    'drainLogOutbox'
+  ].map(extractFunction);
+  const program = [
+    declarations,
+    ...functions,
+    '({ persistLogOutboxEntry, getLogOutboxEntries, drainLogOutbox })'
+  ].join('\n');
 
-  assert.equal(calls, 2, 'a temporary lock failure must be retried once the server is ready');
+  const stored = new Map();
+  const localStorage = {
+    get length() { return stored.size; },
+    key(index) { return Array.from(stored.keys())[index] || null; },
+    getItem(key) { return stored.has(key) ? stored.get(key) : null; },
+    setItem(key,value) { stored.set(String(key),String(value)); },
+    removeItem(key) { stored.delete(String(key)); }
+  };
+
+  const makeContext = ({ protocolError = null, replies = [] } = {}) => {
+    const calls = [];
+    let replyIndex = 0;
+    const runner = {
+      success: null,
+      failure: null,
+      withSuccessHandler(callback) { this.success = callback; return this; },
+      withFailureHandler(callback) { this.failure = callback; return this; },
+      getJournalProtocolVersion() {
+        if (protocolError) this.failure(protocolError);
+        else this.success({version:2});
+      },
+      logUserAction(...args) {
+        calls.push(args);
+        const reply = replies[Math.min(replyIndex,replies.length - 1)];
+        replyIndex += 1;
+        this.success(reply);
+      }
+    };
+    const timers = [];
+    const sandbox = {
+      localStorage,
+      google: {script:{run:runner}},
+      window: {
+        setTimeout(callback,delay) { timers.push({callback,delay}); return timers.length; },
+        clearTimeout() {}
+      },
+      console: {warn(){},error(){}},
+      Promise,Map,Date,Math,JSON,String,Number,Object,Error
+    };
+    const api = vm.runInNewContext(program,sandbox);
+    return {api,calls,timers};
+  };
+
+  const event = {
+    eventId:'stable-event-1',
+    method:'logUserAction',
+    args:['session-1','Нажал: Тест'],
+    createdAt:1,
+    attempts:0,
+    nextAttemptAt:0
+  };
+
+  // Simulate an older Apps Script that does not expose protocol v2.
+  const oldServer = makeContext({
+    protocolError:new Error('Серверный метод не разрешён для статической оболочки.')
+  });
+  oldServer.api.persistLogOutboxEntry(event);
+  await oldServer.api.drainLogOutbox(true);
+  assert.equal(oldServer.calls.length,0,'journal events must not be sent to the old server');
+  assert.equal(oldServer.api.getLogOutboxEntries().length,1,'the pending event must remain on the device');
+
+  // A page reload creates a new JS context but sees the same localStorage entry.
+  // An ambiguous/missing server reply must leave it queued with the same ID.
+  const newServer = makeContext({replies:[undefined,{ok:true,eventId:'stable-event-1'}]});
+  await newServer.api.drainLogOutbox(true);
+  assert.equal(newServer.calls.length,1);
+  assert.deepEqual(Array.from(newServer.calls[0]),['session-1','Нажал: Тест','stable-event-1']);
+  assert.equal(newServer.api.getLogOutboxEntries().length,1,'missing acknowledgement must not remove the event');
+
+  await newServer.api.drainLogOutbox(true);
+  assert.equal(newServer.calls.length,2,'the same event must be retried after an ambiguous reply');
+  assert.deepEqual(Array.from(newServer.calls[1]),['session-1','Нажал: Тест','stable-event-1']);
+  assert.equal(newServer.api.getLogOutboxEntries().length,0,'only explicit acknowledgement may remove the event');
 });
 
-test('server journal writes wait for the lock, confirm success, and support idempotent retries', () => {
+test('server journal stores event IDs permanently and returns explicit acknowledgements', () => {
   const source = read('google-apps-script/Code.gs');
   const config = read('google-apps-script/Config.gs');
-  assert.match(config, /lockWaitMs:\s*10000/);
-  assert.match(source, /function withLogLock_\(callback\)[\s\S]*?lock\.waitLock\(LOG_CONFIG\.lockWaitMs\)/);
-  assert.match(source, /function isLogEventProcessed_\(eventId\)/);
-  assert.match(source, /function rememberLogEvent_\(eventId\)/);
-  assert.match(source, /function logUserAction\(sessionId, action, eventId = ''\)/);
-  assert.match(source, /function logSessionResult\(sessionId, result, eventId = ''\)/);
-  assert.match(source, /function logLocalData\(sessionId, localData, eventId = ''\)/);
-  assert.match(source, /headerRange\.setNumberFormat\('@'\)\.setValues\(\[LOG_COLUMNS\]\)/);
+  const serverBridge = read('google-apps-script/LocalShellBridge.html');
+  const clientBridge = read('github/static-shell/bridge-client.js');
 
-  for (const name of ['logUserAction', 'logSessionResult', 'logLocalData', 'logPageOpen', 'updateSessionLogIp', 'logAuthAttempt']) {
+  assert.match(config,/EVENT_ID_COLUMN:\s*'ID события'/);
+  assert.match(config,/'Администратор',\s*'ID события'/);
+  assert.match(source,/sheet\.hideColumns\(eventIdColumn\)/);
+  assert.match(source,/function isLogEventProcessed_\(sheet, rowIndex, eventId\)/);
+  assert.match(source,/splitLogLines\(sheet\.getRange\(rowIndex,columnIndex \+ 1\)\.getValue\(\)\)/);
+  assert.match(source,/range\.setRichTextValues\(\[richTextValues\]\)/);
+  assert.match(source,/function createLogWriteAck_\(eventId, duplicate = false\)/);
+  assert.match(source,/function getJournalProtocolVersion\(\)[\s\S]*?return \{ version: 2 \}/);
+  assert.doesNotMatch(source,/rememberLogEvent_|getLogEventCacheKey_/);
+
+  for (const name of ['logUserAction','logSessionResult','logLocalData','logPageOpen','updateSessionLogIp','logAuthAttempt']) {
     const start = source.indexOf('function ' + name + '(');
-    assert.notEqual(start, -1, name + ' must exist');
-    const end = source.indexOf(String.fromCharCode(10) + '}', start);
-    assert.notEqual(end, -1, name + ' must have a closing brace');
-    const block = source.slice(start, end + 2);
-    assert.equal(block.includes('tryLock(LOG_CONFIG.lockWaitMs)'), false, name + ' must not silently drop an event when busy');
+    assert.notEqual(start,-1,name + ' must exist');
+    const end = source.indexOf(String.fromCharCode(10) + '}',start);
+    assert.notEqual(end,-1,name + ' must have a closing brace');
+    const block = source.slice(start,end + 2);
+    assert.equal(block.includes('tryLock(LOG_CONFIG.lockWaitMs)'),false,name + ' must not silently drop an event when busy');
   }
-});
 
+  assert.match(serverBridge,/getJournalProtocolVersion:\s*\(runner\)\s*=>\s*runner\.getJournalProtocolVersion\(\)/);
+  assert.match(clientBridge,/'getJournalProtocolVersion'/);
+  assert.match(clientBridge,/dbv6:bridge-connected/);
+});
 
 test('static fallback configuration contains current DBVv6 labels and public links', () => {
   const window = {};

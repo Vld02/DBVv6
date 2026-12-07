@@ -1637,57 +1637,227 @@
     return record.allowed;
   }
 
-  // Все события журнала проходят через одну очередь.
-  // При временной ошибке событие повторяется с тем же ID, поэтому сервер
-  // может подтвердить запись без создания дубликата.
-  let logQueue = Promise.resolve();
+  // Журнал хранится в отдельной очереди localStorage до явного подтверждения сервера.
+  // У каждого события отдельный ключ, поэтому вкладки не перезаписывают очередь друг друга.
+  const LOG_OUTBOX_PREFIX = 'dbv6_log_outbox:';
+  const LOG_SERVER_PROTOCOL_VERSION = 2;
+  let logOutboxDrainRunning = false;
+  let logOutboxDrainRequested = false;
+  let logOutboxDrainForceRequested = false;
+  let logOutboxRetryTimer = null;
+  let logOutboxLastCreatedAt = 0;
+  const logOutboxWaiters = new Map();
+  let logServerProtocolReady = false;
+  let logProtocolCheckPromise = null;
 
   function isRetryableLogError(error) {
     const message = String(error && error.message || error || '');
-    return /failed to fetch|networkerror|network error|network request failed|timeout|timed out|connection.*(?:lost|closed)|LOG_LOCK_BUSY|LOG_SESSION_NOT_FOUND|LOG_EVENT_NOT_WRITTEN/i.test(message);
+    if (/LOG_PROTOCOL_NOT_READY|серверный метод не разрешён|journal protocol/i.test(message)) return false;
+    return /failed to fetch|networkerror|network error|network request failed|timeout|timed out|connection.*(?:lost|closed)|LOG_[A-Z0-9_]+|service unavailable|internal error|backend error|too many times|try again/i.test(message);
   }
 
-  function waitForLogRetry(delayMs) {
-    return new Promise(resolve => window.setTimeout(resolve, delayMs));
+  function calculateLogRetryDelay(error, attempt) {
+    const retryable = isRetryableLogError(error);
+    const baseDelay = retryable ? 1000 : 60000;
+    const maxDelay = retryable ? 30000 : 3600000;
+    const exponent = Math.min(Math.max(Number(attempt) - 1, 0), 10);
+    return Math.min(maxDelay, baseDelay * (2 ** exponent));
   }
 
-  async function sendLogRequestWithRetry(method, args, eventId) {
-    let attempt = 0;
-    while (true) {
+  function scheduleLogOutboxDrain(delayMs) {
+    if (logOutboxRetryTimer !== null) {
+      window.clearTimeout(logOutboxRetryTimer);
+    }
+    logOutboxRetryTimer = window.setTimeout(() => {
+      logOutboxRetryTimer = null;
+      drainLogOutbox(false);
+    }, Math.max(0, Number(delayMs) || 0));
+  }
+
+  function getLogOutboxEntries() {
+    const entries = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (!key || !key.startsWith(LOG_OUTBOX_PREFIX)) continue;
       try {
-        const result = await new Promise((resolve, reject) => {
-          google.script.run
-            .withSuccessHandler(resolve)
-            .withFailureHandler(reject)[method](...args, eventId);
-        });
-        if (result === false) {
-          const error = new Error('LOG_LOCK_BUSY: сервер не подтвердил запись журнала.');
-          error.name = 'LogWriteError';
-          throw error;
+        const entry = JSON.parse(localStorage.getItem(key) || 'null');
+        if (entry && typeof entry.eventId === 'string' &&
+            typeof entry.method === 'string' && Array.isArray(entry.args)) {
+          entries.push(entry);
         }
-        return result;
       } catch (error) {
-        if (!isRetryableLogError(error)) {
-          console.error('[DBV6_LOG] Не удалось записать событие журнала:', method, error);
-          throw error;
+        console.error('[DBV6_LOG] Не удалось прочитать сохранённое событие журнала:', error);
+      }
+    }
+    return entries.sort((left, right) =>
+      (Number(left.createdAt) || 0) - (Number(right.createdAt) || 0) ||
+      String(left.eventId).localeCompare(String(right.eventId))
+    );
+  }
+
+  function persistLogOutboxEntry(entry) {
+    localStorage.setItem(LOG_OUTBOX_PREFIX + entry.eventId, JSON.stringify(entry));
+  }
+
+  function removeLogOutboxEntry(eventId) {
+    localStorage.removeItem(LOG_OUTBOX_PREFIX + String(eventId || ''));
+  }
+
+  function ensureLogServerProtocol() {
+    if (logServerProtocolReady) return Promise.resolve(true);
+    if (logProtocolCheckPromise) return logProtocolCheckPromise;
+
+    logProtocolCheckPromise = new Promise((resolve, reject) => {
+      google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(reject)
+        .getJournalProtocolVersion();
+    }).then(response => {
+      if (!response || Number(response.version) !== LOG_SERVER_PROTOCOL_VERSION) {
+        throw new Error('LOG_PROTOCOL_NOT_READY: серверный журнал ещё не обновлён.');
+      }
+      logServerProtocolReady = true;
+      return true;
+    }).finally(() => {
+      logProtocolCheckPromise = null;
+    });
+
+    return logProtocolCheckPromise;
+  }
+
+  async function sendLogRequestOnce(entry) {
+    const result = await new Promise((resolve, reject) => {
+      google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(reject)[entry.method](...entry.args, entry.eventId);
+    });
+
+    // Старый сервер мог вернуть undefined после молчаливого отказа.
+    // Принимается только новый явный ответ об успешной записи.
+    if (result && typeof result === 'object' && result.ok === true) return result;
+
+    const error = new Error(result === false
+      ? 'LOG_WRITE_REJECTED: сервер не подтвердил сохранение события.'
+      : 'LOG_ACK_MISSING: сервер не вернул подтверждение сохранения события.');
+    error.name = 'LogWriteError';
+    throw error;
+  }
+
+  async function drainLogOutbox(force = false) {
+    if (logOutboxDrainRunning) {
+      logOutboxDrainRequested = true;
+      logOutboxDrainForceRequested = logOutboxDrainForceRequested || force;
+      return;
+    }
+
+    logOutboxDrainRunning = true;
+    try {
+      const firstEntry = getLogOutboxEntries()[0];
+      if (!firstEntry) return;
+
+      try {
+        await ensureLogServerProtocol();
+      } catch (error) {
+        const delayMs = calculateLogRetryDelay(error, (Number(firstEntry.attempts) || 0) + 1);
+        console.warn('[DBV6_LOG] Журнал ожидает обновления серверной части; повтор будет выполнен автоматически.');
+        scheduleLogOutboxDrain(delayMs);
+        return;
+      }
+
+      while (true) {
+        const entry = getLogOutboxEntries()[0];
+        if (!entry) break;
+
+        const retryAt = Number(entry.nextAttemptAt) || 0;
+        if (!force && retryAt > Date.now()) {
+          scheduleLogOutboxDrain(retryAt - Date.now());
+          break;
         }
-        const delayMs = Math.min(30000, 1000 * (2 ** Math.min(attempt, 5)));
-        attempt += 1;
-        console.warn('[DBV6_LOG] Временная ошибка записи журнала; повтор через ' + delayMs + ' мс:', method);
-        await waitForLogRetry(delayMs);
+
+        try {
+          const acknowledgement = await sendLogRequestOnce(entry);
+          // Событие удаляется только после подтверждения сервера.
+          removeLogOutboxEntry(entry.eventId);
+          const resolve = logOutboxWaiters.get(entry.eventId);
+          if (resolve) resolve(acknowledgement);
+          logOutboxWaiters.delete(entry.eventId);
+          force = true;
+        } catch (error) {
+          entry.attempts = (Number(entry.attempts) || 0) + 1;
+          entry.lastAttemptAt = Date.now();
+          entry.lastError = String(error && error.message || error || 'Неизвестная ошибка').slice(0,1000);
+          const delayMs = calculateLogRetryDelay(error,entry.attempts);
+          entry.nextAttemptAt = Date.now() + delayMs;
+          try {
+            persistLogOutboxEntry(entry);
+          } catch (storageError) {
+            console.error('[DBV6_LOG] Не удалось обновить сохранённое событие журнала:',storageError);
+          }
+          if (isRetryableLogError(error)) {
+            console.warn('[DBV6_LOG] Временная ошибка записи журнала; событие сохранено для повтора.');
+          } else {
+            console.error('[DBV6_LOG] Ошибка записи журнала; событие сохранено для повторной проверки:',error);
+          }
+          scheduleLogOutboxDrain(delayMs);
+          break;
+        }
+      }
+    } catch (error) {
+      console.error('[DBV6_LOG] Не удалось обработать очередь журнала:',error);
+      scheduleLogOutboxDrain(60000);
+    } finally {
+      logOutboxDrainRunning = false;
+      if (logOutboxDrainRequested) {
+        const retryImmediately = logOutboxDrainForceRequested;
+        logOutboxDrainRequested = false;
+        logOutboxDrainForceRequested = false;
+        Promise.resolve().then(() => drainLogOutbox(retryImmediately));
       }
     }
   }
 
-  function enqueueLog(method, args, eventIdInPayload = false) {
+  function enqueueLog(method,args,eventIdInPayload = false) {
     const eventId = createLogSessionId();
     const requestArgs = eventIdInPayload
-      ? [Object.assign({}, args[0], { eventId })]
-      : [...args, eventId];
-    const run = logQueue.then(() => sendLogRequestWithRetry(method, requestArgs, eventId));
-    logQueue = run.catch(() => {});
-    return run.catch(() => {});
+      ? [Object.assign({},args[0],{eventId})]
+      : [...args];
+    const createdAt = Math.max(Date.now(),logOutboxLastCreatedAt + 1);
+    logOutboxLastCreatedAt = createdAt;
+    const entry = {
+      eventId,
+      method,
+      args: requestArgs,
+      createdAt,
+      attempts: 0,
+      nextAttemptAt: 0,
+      lastAttemptAt: 0,
+      lastError: ''
+    };
+
+    try {
+      // Сначала синхронно сохраняем событие на устройстве, затем запускаем отправку.
+      persistLogOutboxEntry(entry);
+    } catch (error) {
+      console.error('[DBV6_LOG] Не удалось сохранить событие в локальной очереди журнала:',error);
+      return Promise.resolve({ok:false,stored:false});
+    }
+
+    const completion = new Promise(resolve => logOutboxWaiters.set(eventId,resolve));
+    drainLogOutbox(true);
+    return completion;
   }
+
+  window.addEventListener('online',() => drainLogOutbox(true));
+  window.addEventListener('dbv6:bridge-disconnected',() => {
+    logServerProtocolReady = false;
+    logProtocolCheckPromise = null;
+  });
+  window.addEventListener('dbv6:bridge-connected',() => {
+    logServerProtocolReady = false;
+    logProtocolCheckPromise = null;
+    drainLogOutbox(true);
+  });
+  drainLogOutbox(true);
 
   function logUserActionClient(action, sessionId = LOG_SESSION_ID) {
     const text = String(action || '').trim();

@@ -8,6 +8,7 @@
   const ALLOWED_METHODS = new Set([
     'checkLogin',
     'loadAthleteDirectoryForClient',
+    'getJournalProtocolVersion',
     'logPageOpen',
     'logAuthAttempt',
     'updateSessionLogIp',
@@ -27,6 +28,7 @@
   const METHOD_TIMEOUTS = Object.freeze({
     checkLogin: 60000,
     loadAthleteDirectoryForClient: 90000,
+    getJournalProtocolVersion: 10000,
     getDocumentAttachmentContent: 90000,
     uploadDocumentAttachment: 180000,
     getAttachmentUploadRequestStatus: 60000,
@@ -224,6 +226,7 @@
       state.origin = event.origin;
       window.clearTimeout(state.handshakeTimer);
       state.resolveReady();
+      window.dispatchEvent(new CustomEvent('dbv6:bridge-connected'));
       dispatchQueue();
       return;
     }

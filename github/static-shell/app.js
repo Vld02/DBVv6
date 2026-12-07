@@ -441,6 +441,7 @@
     logUserResultClient(`${prefix}: ${normalized}`, sessionId);
   }
 
+  // В журнал уходит исходная ошибка, а пользователю показывается короткое сообщение.
   function getUserFacingErrorMessage(message) {
     const text = String(message || '').trim();
     const isConnectionError = /failed to fetch|networkerror|network error|network request failed|iframe bridge.*(?:соедин|20 секунд)|не удалось установить iframe bridge/i.test(text);

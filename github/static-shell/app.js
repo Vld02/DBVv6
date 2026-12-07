@@ -441,10 +441,18 @@
     logUserResultClient(`${prefix}: ${normalized}`, sessionId);
   }
 
+  function getUserFacingErrorMessage(message) {
+    const text = String(message || '').trim();
+    const isConnectionError = /failed to fetch|network(?:\\s*error|\\s+request failed)|iframe bridge.*(?:соедин|20 секунд)|не удалось установить iframe bridge/i.test(text);
+    return isConnectionError
+      ? 'Ошибка соединения. Попробуйте ещё раз.'
+      : text;
+  }
+
   function setErrorMessage(message, type = 'warning', sessionId = LOG_SESSION_ID) {
     const text = String(message || '').trim();
-    dom.error.textContent = text;
     if (text) logUserMessage(text, type, sessionId);
+    dom.error.textContent = getUserFacingErrorMessage(text);
   }
 
   function getAuthMessageType(message) {
@@ -452,11 +460,12 @@
   }
 
   function showToast(message, type = 'success', autoHide = true) {
+    const text = String(message || '').trim();
     const toast = document.createElement('div');
     toast.className = `toast ${type === 'error' ? 'error' : type === 'warning' ? 'warning' : type === 'loading' ? 'loading' : 'success'}`;
-    toast.textContent = message;
+    toast.textContent = type === 'error' ? getUserFacingErrorMessage(text) : text;
     dom.toastContainer.appendChild(toast);
-    if (type === 'error') logUserMessage(message, 'error');
+    if (type === 'error') logUserMessage(text, 'error');
     if (autoHide) setTimeout(() => toast.remove(), CLIENT_CONFIG.timings.toastAutoHideMs);
     return toast;
   }

@@ -69,6 +69,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && needs.validate.outputs.apps_script_configured == 'true'
     needs: validate
     permissions:
+      actions: read
+      contents: read
       pages: write
       id-token: write
     environment:
@@ -122,6 +124,26 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: ./site
+
+      - name: Wait for Pages artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          for attempt in $(seq 1 30); do
+            count="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "github-pages" and .expired == false)] | length')"
+            if [[ "$count" == "1" ]]; then
+              echo "Pages artifact is available."
+              exit 0
+            fi
+            if [[ "$count" != "0" ]]; then
+              echo "::error::Expected one Pages artifact, found $count."
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "::error::Pages artifact metadata was not available."
+          exit 1
 
       - name: Deploy to GitHub Pages
         id: deployment

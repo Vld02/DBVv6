@@ -477,6 +477,22 @@ test('operation journal records upload phases and attendance values in the same 
   assert.match(appSource,/\.join\(', '\)/);
 });
 
+test('initial static shell uses the current title and preloads a same-origin background', () => {
+  const html = read('github/static-shell/index.html');
+  const bridge = read('github/static-shell/bridge-client.js');
+
+  assert.match(html, /<title>ДБВv6<\\/title>/);
+  assert.doesNotMatch(html, /ДБВv5/);
+  assert.match(html, /rel="preload" as="image" href="\\.\\/assets\\/background-water\\.webp"/);
+  assert.match(html, /--app-bg-image: url\\("\\.\\/assets\\/background-water\\.webp"\\)/);
+  assert.doesNotMatch(html, /raw\\.githubusercontent\\.com\\/Vld02\\/DBVv6\\/main\\/github\\/assets\\/background-water\\.png/);
+  assert.doesNotMatch(bridge, /ДБВv5/);
+
+  const converter = read('.github/scripts/convert_background.py');
+  assert.match(converter, /format="WEBP"/);
+  assert.match(converter, /quality=QUALITY/);
+});
+
 test('static fallback configuration contains current DBVv6 labels and public links', () => {
   const window = {};
   vm.runInNewContext(read('github/static-shell/client-config.js'), { window }, {
@@ -743,13 +759,14 @@ test('service worker caches only the exact static shell files', async () => {
   const env = createServiceWorkerEnvironment();
   await env.install();
 
-  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv6-static-shell-v4']);
+  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv6-static-shell-v5']);
   assert.deepEqual(Array.from(env.cachedAssets), [
     './index.html',
     './client-config.js',
     './bootstrap.js',
     './bridge-client.js',
     './app.js',
+    './assets/background-water.webp',
     './sw.js'
   ]);
 
@@ -771,6 +788,9 @@ test('service worker caches only the exact static shell files', async () => {
   );
   const shellAssetHandled = await env.fetchRequest(
     'https://vld02.github.io/DBVv6/app.js'
+  );
+  const backgroundAssetHandled = await env.fetchRequest(
+    'https://vld02.github.io/DBVv6/assets/background-water.webp'
   );
   const legacyNavigationHandled = await env.fetchRequest(
     'https://vld02.github.io/DBVv6/static-shell/',
@@ -795,6 +815,7 @@ test('service worker caches only the exact static shell files', async () => {
   assert.equal(queryNavigationHandled, true, 'query navigation must still load the cached shell without caching the query URL');
   assert.equal(nestedNavigationHandled, true, 'navigation inside the shell scope must use the cached index');
   assert.equal(shellAssetHandled, true);
+  assert.equal(backgroundAssetHandled, true, 'the same-origin background must be handled by the service worker');
   assert.equal(legacyNavigationHandled, true);
   assert.deepEqual(Array.from(env.redirects), [
     { url: 'https://vld02.github.io/DBVv6/', status: 302 }
@@ -812,6 +833,7 @@ test('service worker activation removes stale shell caches and claims clients', 
     'dbv6-static-shell-v1',
     'dbv6-static-shell-v2',
     'dbv6-static-shell-v3',
+    'dbv6-static-shell-v4',
     'unrelated-cache'
   ]);
 
@@ -819,7 +841,8 @@ test('service worker activation removes stale shell caches and claims clients', 
     'dbv6-static-shell-v0',
     'dbv6-static-shell-v1',
     'dbv6-static-shell-v2',
-    'dbv6-static-shell-v3'
+    'dbv6-static-shell-v3',
+    'dbv6-static-shell-v4'
   ]);
   assert.equal(env.clientsClaimed, true);
 });

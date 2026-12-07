@@ -297,7 +297,7 @@
       }
 
       const frame = document.createElement('iframe');
-      frame.title = 'Скрытый серверный канал ДБВv5';
+      frame.title = 'Скрытый серверный канал ДБВv6';
       frame.setAttribute('aria-hidden', 'true');
       frame.tabIndex = -1;
       frame.style.cssText = [

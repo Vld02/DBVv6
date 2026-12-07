@@ -92,6 +92,11 @@ jobs:
           cp -R github/static-shell/. site/
           touch site/.nojekyll
 
+          python -m pip install --disable-pip-version-check "Pillow==11.3.0"
+          python .github/scripts/convert_background.py
+
+          test -s site/assets/background-water.webp
+
           # Старый адрес оставляем как переход на корневой адрес приложения.
           mkdir -p site/static-shell
           cat > site/static-shell/index.html <<'EOF'

@@ -13,7 +13,8 @@
 <link id="appIcon512" rel="icon" type="image/png" sizes="512x512" href="https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/512.png" />
 <link id="appAppleIcon180" rel="apple-touch-icon" sizes="180x180" href="https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/192.png" />
 <link id="appAppleIcon512" rel="apple-touch-icon" sizes="512x512" href="https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/512.png" />
-<title>ДБВv5</title>
+<title>ДБВv6</title>
+<link rel="preload" as="image" href="./assets/background-water.webp" fetchpriority="high" />
 <script src="./client-config.js"></script>
 <script src="./bootstrap.js" defer></script>
 <style>
@@ -32,7 +33,7 @@
     --radius-sm: 0.35rem;
     --radius-md: 0.5rem;
     --radius-lg: 0.8rem;
-    --app-bg-image: url("https://raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/background-water.png");
+    --app-bg-image: url("./assets/background-water.webp");
   }
 
   html {
@@ -799,9 +800,9 @@
 <body>
 <header class="topbar">
   <nav class="topbar-tabs" aria-label="Основные вкладки">
-    <button class="topbar-tab active" type="button" data-tab="docs" data-app-section="docs" aria-current="page">ДБВv5 Документы</button>
-    <button class="topbar-tab" type="button" data-tab="attendance" data-app-section="attendance">ДБВv5 Посещаемость</button>
-    <button class="topbar-tab" type="button" data-tab="gear" data-app-section="gear">ДБВv5 Снаряжение</button>
+    <button class="topbar-tab active" type="button" data-tab="docs" data-app-section="docs" aria-current="page">ДБВv6 Документы</button>
+    <button class="topbar-tab" type="button" data-tab="attendance" data-app-section="attendance">ДБВv6 Посещаемость</button>
+    <button class="topbar-tab" type="button" data-tab="gear" data-app-section="gear">ДБВv6 Снаряжение</button>
   </nav>
 </header>
 
@@ -809,7 +810,7 @@
 
 <div class="page">
   <section id="tab-docs" class="tab-panel active">
-    <h2 class="section-heading" data-app-section="docs">ДБВv5 Документы</h2>
+    <h2 class="section-heading" data-app-section="docs">ДБВv6 Документы</h2>
 
     <label for="login">ФИО занимающегося:</label>
     <div class="auth-login-field">
@@ -836,7 +837,7 @@
   </section>
 
   <section id="tab-attendance" class="tab-panel">
-    <h2 class="section-heading" data-app-section="attendance">ДБВv5 Посещаемость</h2>
+    <h2 class="section-heading" data-app-section="attendance">ДБВv6 Посещаемость</h2>
     <div id="attendanceEntryPanel" style="display:none;">
     <div class="controls" aria-label="Инструменты таблицы посещаемости">
       <div class="attendance-toolbar-group">
@@ -898,7 +899,7 @@
   </section>
 
   <section id="tab-gear" class="tab-panel">
-    <h2 class="section-heading" data-app-section="gear">ДБВv5 Снаряжение</h2>
+    <h2 class="section-heading" data-app-section="gear">ДБВv6 Снаряжение</h2>
     <div class="placeholder">Раздел в разработке.</div>
   </section>
 </div>

@@ -1,10 +1,11 @@
-const CACHE_NAME = 'dbv6-static-shell-v4';
+const CACHE_NAME = 'dbv6-static-shell-v5';
 const SHELL_URLS = [
   './index.html',
   './client-config.js',
   './bootstrap.js',
   './bridge-client.js',
   './app.js',
+  './assets/background-water.webp',
   './sw.js'
 ];
 const SHELL_PATHS = new Set(

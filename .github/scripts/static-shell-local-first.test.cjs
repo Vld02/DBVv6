@@ -481,16 +481,19 @@ test('initial static shell uses the current title and preloads a same-origin bac
   const html = read('github/static-shell/index.html');
   const bridge = read('github/static-shell/bridge-client.js');
 
-  assert.match(html, /<title>ДБВv6<\\/title>/);
-  assert.doesNotMatch(html, /ДБВv5/);
-  assert.match(html, /rel="preload" as="image" href="\\.\\/assets\\/background-water\\.webp"/);
-  assert.match(html, /--app-bg-image: url\\("\\.\\/assets\\/background-water\\.webp"\\)/);
-  assert.doesNotMatch(html, /raw\\.githubusercontent\\.com\\/Vld02\\/DBVv6\\/main\\/github\\/assets\\/background-water\\.png/);
-  assert.doesNotMatch(bridge, /ДБВv5/);
+  assert.ok(html.includes('<title>ДБВv6</title>'));
+  assert.equal(html.includes('ДБВv5'), false);
+  assert.ok(html.includes('rel="preload" as="image" href="./assets/background-water.webp"'));
+  assert.ok(html.includes('--app-bg-image: url("./assets/background-water.webp")'));
+  assert.equal(
+    html.includes('raw.githubusercontent.com/Vld02/DBVv6/main/github/assets/background-water.png'),
+    false
+  );
+  assert.equal(bridge.includes('ДБВv5'), false);
 
   const converter = read('.github/scripts/convert_background.py');
-  assert.match(converter, /format="WEBP"/);
-  assert.match(converter, /quality=QUALITY/);
+  assert.ok(converter.includes('format="WEBP"'));
+  assert.ok(converter.includes('quality=QUALITY'));
 });
 
 test('static fallback configuration contains current DBVv6 labels and public links', () => {

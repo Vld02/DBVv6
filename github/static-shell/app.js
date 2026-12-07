@@ -1236,14 +1236,10 @@
           ? 'Автоматический вход запущен'
           : 'Автоматический вход пропущен: не заполнены ФИО или дата рождения'
       };
-      const openingRunner = google.script.run
-        .withSuccessHandler(() => {
-          if (!hasAuthCredentials) finishLogSessionIpTracking(attemptSessionId);
-        })
-        .withFailureHandler(() => {
+      enqueueLog('logPageOpen', [openingPayload, attemptSessionId, true])
+        .then(() => {
           if (!hasAuthCredentials) finishLogSessionIpTracking(attemptSessionId);
         });
-      openingRunner.logPageOpen(openingPayload, attemptSessionId, true);
 
       // При пустых полях нет запроса авторизации. Открытие уже отправлено в журнал.
       if (!hasAuthCredentials) return;
@@ -1459,10 +1455,7 @@
     // строки журнала. Его ответ интерфейс не ожидает.
     const ip = resolvedClientIp;
     logSessionIpTracking.delete(sessionId);
-    google.script.run
-      .withSuccessHandler(() => {})
-      .withFailureHandler(() => {})
-      .updateSessionLogIp(sessionId, ip);
+    enqueueLog('updateSessionLogIp', [sessionId, ip]);
   }
 
   function finishLogSessionIpTracking(sessionId) {
@@ -1491,10 +1484,8 @@
       initialResult: data.initialResult || 'Автоматический вход запущен'
     };
 
-    const logRunner = google.script.run
-      .withSuccessHandler(() => finishLogSessionIpTracking(sessionId))
-      .withFailureHandler(() => finishLogSessionIpTracking(sessionId));
-    logRunner.logAuthAttempt(payload);
+    enqueueLog('logAuthAttempt', [payload], true)
+      .then(() => finishLogSessionIpTracking(sessionId));
   }
 
   function flushReadyLogSessionIpUpdates() {
@@ -1647,11 +1638,53 @@
   }
 
   // Все события журнала проходят через одну очередь.
-  // Это сохраняет порядок поступления событий на сервер.
+  // При временной ошибке событие повторяется с тем же ID, поэтому сервер
+  // может подтвердить запись без создания дубликата.
   let logQueue = Promise.resolve();
 
-  function enqueueLog(task) {
-    const run = logQueue.then(() => task());
+  function isRetryableLogError(error) {
+    const message = String(error && error.message || error || '');
+    return /failed to fetch|networkerror|network error|network request failed|timeout|timed out|connection.*(?:lost|closed)|LOG_LOCK_BUSY|LOG_SESSION_NOT_FOUND|LOG_EVENT_NOT_WRITTEN/i.test(message);
+  }
+
+  function waitForLogRetry(delayMs) {
+    return new Promise(resolve => window.setTimeout(resolve, delayMs));
+  }
+
+  async function sendLogRequestWithRetry(method, args, eventId) {
+    let attempt = 0;
+    while (true) {
+      try {
+        const result = await new Promise((resolve, reject) => {
+          google.script.run
+            .withSuccessHandler(resolve)
+            .withFailureHandler(reject)[method](...args, eventId);
+        });
+        if (result === false) {
+          const error = new Error('LOG_LOCK_BUSY: сервер не подтвердил запись журнала.');
+          error.name = 'LogWriteError';
+          throw error;
+        }
+        return result;
+      } catch (error) {
+        if (!isRetryableLogError(error)) {
+          console.error('[DBV6_LOG] Не удалось записать событие журнала:', method, error);
+          throw error;
+        }
+        const delayMs = Math.min(30000, 1000 * (2 ** Math.min(attempt, 5)));
+        attempt += 1;
+        console.warn('[DBV6_LOG] Временная ошибка записи журнала; повтор через ' + delayMs + ' мс:', method);
+        await waitForLogRetry(delayMs);
+      }
+    }
+  }
+
+  function enqueueLog(method, args, eventIdInPayload = false) {
+    const eventId = createLogSessionId();
+    const requestArgs = eventIdInPayload
+      ? [Object.assign({}, args[0], { eventId })]
+      : [...args, eventId];
+    const run = logQueue.then(() => sendLogRequestWithRetry(method, requestArgs, eventId));
     logQueue = run.catch(() => {});
     return run.catch(() => {});
   }
@@ -1659,35 +1692,19 @@
   function logUserActionClient(action, sessionId = LOG_SESSION_ID) {
     const text = String(action || '').trim();
     if (!text) return Promise.resolve();
-    return enqueueLog(() => new Promise(resolve => {
-      google.script.run
-        .withSuccessHandler(() => resolve())
-        .withFailureHandler(() => resolve())
-        .logUserAction(sessionId, text);
-    }));
+    return enqueueLog('logUserAction', [sessionId, text]);
   }
 
   function logUserResultClient(result, sessionId = LOG_SESSION_ID) {
     const text = String(result || '').trim();
     if (!text) return Promise.resolve();
-    return enqueueLog(() => new Promise(resolve => {
-      google.script.run
-        .withSuccessHandler(() => resolve())
-        .withFailureHandler(() => resolve())
-        .logSessionResult(sessionId, text);
-    }));
+    return enqueueLog('logSessionResult', [sessionId, text]);
   }
 
   function logLocalDataClient(localData, sessionId = LOG_SESSION_ID) {
     const text = String(localData || '').trim();
     if (!text) return Promise.resolve();
-
-    return enqueueLog(() => new Promise(resolve => {
-      google.script.run
-        .withSuccessHandler(() => resolve())
-        .withFailureHandler(() => resolve())
-        .logLocalData(sessionId, text);
-    }));
+    return enqueueLog('logLocalData', [sessionId, text]);
   }
 
   function getLogFieldName(columnName) {
@@ -1696,12 +1713,7 @@
 
   function logSectionVisitClient(section) {
     const sessionId = LOG_SESSION_ID;
-    return enqueueLog(() => new Promise(resolve => {
-      google.script.run
-        .withSuccessHandler(() => resolve())
-        .withFailureHandler(() => resolve())
-        .logSectionVisit(sessionId, section);
-    }));
+    return enqueueLog('logSectionVisit', [sessionId, section]);
   }
 
   function logFillFormClickClient() {

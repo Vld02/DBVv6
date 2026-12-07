@@ -443,7 +443,7 @@
 
   function getUserFacingErrorMessage(message) {
     const text = String(message || '').trim();
-    const isConnectionError = /failed to fetch|network(?:\\s*error|\\s+request failed)|iframe bridge.*(?:соедин|20 секунд)|не удалось установить iframe bridge/i.test(text);
+    const isConnectionError = /failed to fetch|networkerror|network error|network request failed|iframe bridge.*(?:соедин|20 секунд)|не удалось установить iframe bridge/i.test(text);
     return isConnectionError
       ? 'Ошибка соединения. Попробуйте ещё раз.'
       : text;

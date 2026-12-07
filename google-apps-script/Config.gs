@@ -10,7 +10,7 @@ const WEBAPP_FAVICON_URL = 'https://raw.githubusercontent.com/Vld02/DBVv6/main/g
 // Основные настройки сайта:
 const CONFIG = Object.freeze({
   // Ссылка на основную таблицу Google Sheets:
-  SPREADSHEET_URL: 'https://docs.google.com/spreadsheets/d/1-TCrnFVy6mFtbGcYgLPrUKfgorYSMSCJDhKNF22p4Ro/edit?gid=482109265#gid=482109265',
+  SPREADSHEET_URL: 'https://docs.google.com/spreadsheets/d/1PITVXQ48g0hwtx4YSWB7OOy37zvujj9hhts-7eGR1aQ/edit?gid=956439972#gid=956439972',
   // Название листа с персональными данными:
   RESULT_SHEET_NAME: 'Результат',
   // Название листа журнала входов на сайт:

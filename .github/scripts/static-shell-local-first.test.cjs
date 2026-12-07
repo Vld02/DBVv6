@@ -188,6 +188,10 @@ test('server journal stores event IDs permanently and returns explicit acknowled
   const clientBridge = read('github/static-shell/bridge-client.js');
   const appSource = read('github/static-shell/app.js');
 
+  assert.match(config,/SPREADSHEET_URL:\s*'https:\/\/docs\.google\.com\/spreadsheets\/d\/1PITVXQ48g0hwtx4YSWB7OOy37zvujj9hhts-7eGR1aQ\/edit\?gid=956439972#gid=956439972'/,
+    'server-side reads and logs must use the active DBVv6 spreadsheet');
+  assert.doesNotMatch(config,/1-TCrnFVy6mFtbGcYgLPrUKfgorYSMSCJDhKNF22p4Ro/,
+    'the deleted spreadsheet must not remain in the active configuration');
   assert.match(config,/EVENT_ID_COLUMN:\s*'ID события'/);
   assert.match(config,/'Администратор',\s*'ID события'/);
   assert.match(source,/sheet\.hideColumns\(eventIdColumn\)/);

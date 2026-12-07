@@ -3392,6 +3392,7 @@
     btn.setAttribute('aria-label', 'Сохранение');
     google.script.run
       .withSuccessHandler(response => {
+        logUserResultClient(`Сохранено на сервере: ${getLogFieldName(docsRowSnapshot.header[colIndex])} → ${saveValue}`, authSnapshot.logSessionId, editLogOperation);
         if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
         currentDocsRow.serverRow[colIndex] = saveValue;
         delete cell.dataset.originalValue;
@@ -3403,19 +3404,18 @@
           updateCurrentIdentityAfterSave(currentDocsRow.header[colIndex], saveValue, response);
           moveCurrentDocumentDraftToCurrentIdentity(previousDraftKey);
         }
-        logUserResultClient(`Сохранено на сервере: ${getLogFieldName(currentDocsRow.header[colIndex])} → ${saveValue}`, authSnapshot.logSessionId, editLogOperation);
         delete cell._editLogOperation;
         showToast('Сохранено');
       })
       .withFailureHandler(error => {
+        const message = error && error.message ? error.message : 'Не удалось сохранить изменения.';
+        logUserResultClient(`Ошибка сохранения: ${getLogFieldName(docsRowSnapshot.header[colIndex])}: ${message}`, authSnapshot.logSessionId, editLogOperation);
         if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
         btn.disabled = false;
         const cancelBtn = cell.querySelector('.cell-edit-btn[data-mode="cancel"]');
         if (cancelBtn) cancelBtn.disabled = false;
         btn.classList.remove('is-saving');
         btn.setAttribute('aria-label', 'Сохранить');
-        const message = error && error.message ? error.message : 'Не удалось сохранить изменения.';
-        logUserResultClient(`Ошибка сохранения: ${getLogFieldName(currentDocsRow.header[colIndex])}: ${message}`, authSnapshot.logSessionId, editLogOperation);
         showToast(`Ошибка: ${message}`, 'error');
       })
       .updateResultCell(authSnapshot.login, authSnapshot.password, authSnapshot.snils, currentDocsRow.header[colIndex], saveValue, authSnapshot.adminAccessToken);

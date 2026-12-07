@@ -112,6 +112,113 @@ test('automatic login waits for a ready bridge, starts once, and yields to manua
   );
 });
 
+
+test('authentication requests are serialized and retry once with the latest changed credentials', () => {
+  const source = read('github/static-shell/app.js');
+  const extractFunction = name => {
+    const start = source.indexOf('  function ' + name + '(');
+    assert.notEqual(start, -1, name + ' must exist');
+    const end = source.indexOf(String.fromCharCode(10) + '  }', start);
+    assert.notEqual(end, -1, name + ' must have a closing brace');
+    return source.slice(start, end + 4);
+  };
+
+  const loginFunction = extractFunction('loginDocs');
+  const activeGuard = loginFunction.indexOf('if (activeAuthRequest) return;');
+  const requestStart = loginFunction.indexOf('const requestId = ++authRequestSequence;');
+  assert.ok(activeGuard >= 0 && activeGuard < requestStart,
+    'a second submit must be ignored before another request ID is allocated');
+
+  const finishFunction = extractFunction('finishAuthRequest');
+  const createEnvironment = (currentCandidate = { login: 'Иванов Иван', birthDate: '01.01.2000' }) => {
+    const timers = new Map();
+    let nextTimerId = 0;
+    const initialActiveRequest = {
+      requestId: 1,
+      candidate: { login: 'Иванов Иван', birthDate: '01.01.2000' }
+    };
+    let loginCalls = 0;
+    let startLoadingCalls = 0;
+    let stopLoadingCalls = 0;
+
+    const window = {
+      setTimeout(callback, delay) {
+        const id = ++nextTimerId;
+        timers.set(id, { callback, delay });
+        return id;
+      },
+      clearTimeout(id) {
+        timers.delete(id);
+      }
+    };
+    const UI_TIMINGS = { nameMatchDebounceMs: 400 };
+    const candidateMatchesSnapshot = candidate =>
+      candidate.login === currentCandidate.login &&
+      candidate.birthDate === currentCandidate.birthDate;
+    const hasCurrentAuthCredentials = () =>
+      Boolean(currentCandidate.login && currentCandidate.birthDate);
+    const startAuthLoading = () => { startLoadingCalls += 1; };
+    const stopAuthLoading = () => { stopLoadingCalls += 1; };
+    const loginDocs = () => { loginCalls += 1; };
+
+    const api = vm.runInNewContext([
+      'let activeAuthRequest = initialActiveRequest;',
+      'let pendingAuthRestartTimer = 0;',
+      'const window = testWindow;',
+      'const UI_TIMINGS = testTimings;',
+      'const candidateMatchesSnapshot = testCandidateMatchesSnapshot;',
+      'const hasCurrentAuthCredentials = testHasCurrentAuthCredentials;',
+      'const startAuthLoading = testStartAuthLoading;',
+      'const stopAuthLoading = testStopAuthLoading;',
+      'const loginDocs = testLoginDocs;',
+      finishFunction,
+      '({ finishAuthRequest, get activeAuthRequest() { return activeAuthRequest; } })'
+    ].join('\n'), {
+      initialActiveRequest,
+      testWindow: window,
+      testTimings: UI_TIMINGS,
+      testCandidateMatchesSnapshot: candidateMatchesSnapshot,
+      testHasCurrentAuthCredentials: hasCurrentAuthCredentials,
+      testStartAuthLoading: startAuthLoading,
+      testStopAuthLoading: stopAuthLoading,
+      testLoginDocs: loginDocs
+    });
+
+    return {
+      api, timers,
+      setCurrentCandidate(value) { currentCandidate = value; },
+      get counts() {
+        return { loginCalls, startLoadingCalls, stopLoadingCalls };
+      }
+    };
+  };
+
+  const originalCandidate = { login: 'Иванов Иван', birthDate: '01.01.2000' };
+  const unchanged = createEnvironment();
+  unchanged.api.finishAuthRequest(1, originalCandidate);
+  assert.equal(unchanged.api.activeAuthRequest, null);
+  assert.equal(unchanged.timers.size, 0, 'unchanged credentials must not trigger another request');
+  assert.equal(unchanged.counts.stopLoadingCalls, 1);
+
+  const changed = createEnvironment({ login: 'Петров Пётр', birthDate: '02.02.2002' });
+  changed.api.finishAuthRequest(1, originalCandidate);
+  assert.equal(changed.timers.size, 1, 'changed credentials must schedule one replacement request');
+  assert.equal(changed.counts.startLoadingCalls, 1);
+  const scheduled = [...changed.timers.values()][0];
+  assert.ok(scheduled.delay >= 500, 'replacement request must wait for a short input-settling pause');
+
+  changed.setCurrentCandidate({ login: 'Сидоров Сергей', birthDate: '03.03.2003' });
+  scheduled.callback();
+  assert.equal(changed.counts.loginCalls, 1, 'the latest values must be submitted only once');
+  assert.equal(changed.api.activeAuthRequest, null);
+
+  const incomplete = createEnvironment({ login: '', birthDate: '' });
+  incomplete.api.finishAuthRequest(1, originalCandidate);
+  assert.equal(incomplete.timers.size, 0, 'incomplete credentials must not trigger a retry');
+  assert.equal(incomplete.counts.stopLoadingCalls, 1);
+});
+
+
 test('timed-out public-config JSONP callback safely absorbs a late response', async () => {
   const source = read('github/static-shell/bootstrap.js');
   const start = source.indexOf('  function requestPublicConfig(baseUrl) {');

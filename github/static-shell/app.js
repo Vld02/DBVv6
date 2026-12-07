@@ -31,6 +31,8 @@
   // исключительно данные отдельной, успешно подтверждённой сессии.
   let currentAuthSession = null;
   let authRequestSequence = 0;
+  let activeAuthRequest = null;
+  let pendingAuthRestartTimer = 0;
   let automaticLoginStarted = false;
   let automaticLoginConnectionHandler = null;
   let selectedAthleteAdminFio = '';
@@ -1193,7 +1195,56 @@
     window.addEventListener('dbv6:bridge-connected', startWhenReady);
   }
 
+  function hasCurrentAuthCredentials() {
+    const loginVal = String(dom.login.value || '').trim();
+    const dateValue = formatDateInput(dom.password.value, { finalizeYear: true });
+    return Boolean(loginVal && toServerDate(dateValue));
+  }
+
+  function finishAuthRequest(requestId, candidate) {
+    if (!activeAuthRequest || activeAuthRequest.requestId !== requestId) return;
+
+    activeAuthRequest = null;
+
+    if (pendingAuthRestartTimer) {
+      window.clearTimeout(pendingAuthRestartTimer);
+      pendingAuthRestartTimer = 0;
+    }
+
+    // Если поля изменились во время проверки, запускаем одну повторную
+    // проверку с последними введёнными значениями после короткой паузы.
+    if (!candidateMatchesSnapshot(candidate) && hasCurrentAuthCredentials()) {
+      startAuthLoading('Аутентификация');
+      const restartDelay = Math.max(500, Number(UI_TIMINGS.nameMatchDebounceMs) || 0);
+      pendingAuthRestartTimer = window.setTimeout(() => {
+        pendingAuthRestartTimer = 0;
+        if (activeAuthRequest) return;
+
+        // За время ожидания пользователь мог вернуть исходные данные
+        // или очистить поля. В таком случае повторный запрос не нужен.
+        if (candidateMatchesSnapshot(candidate) || !hasCurrentAuthCredentials()) {
+          stopAuthLoading();
+          return;
+        }
+
+        loginDocs();
+      }, restartDelay);
+      return;
+    }
+
+    stopAuthLoading();
+  }
+
   function loginDocs(options = {}) {
+    // Пока проверка выполняется, повторные нажатия не создают параллельный запрос.
+    // Если реквизиты изменились, завершение текущей проверки запустит одну новую.
+    if (activeAuthRequest) return;
+
+    if (pendingAuthRestartTimer) {
+      window.clearTimeout(pendingAuthRestartTimer);
+      pendingAuthRestartTimer = 0;
+    }
+
     clearExpiredDocumentAthleteDirectory();
     const automatic = options.automatic === true;
     if (!automatic) cancelPendingAutomaticLogin();
@@ -1261,6 +1312,7 @@
       return;
     }
 
+    activeAuthRequest = { requestId, candidate };
     if (!automatic) startAuthLoading('Аутентификация');
 
     let authRequestStartedAt = 0;
@@ -1287,9 +1339,13 @@
         // Служебные данные для журнала не передаются дальше в логику интерфейса.
         if (response && response.logEvent) delete response.logEvent;
         if (requestId !== authRequestSequence) return;
+        if (!candidateMatchesSnapshot(candidate)) {
+          finishAuthRequest(requestId, candidate);
+          return;
+        }
 
         if (response && response.skipped === true) {
-          stopAuthLoading();
+          finishAuthRequest(requestId, candidate);
           return;
         }
 
@@ -1303,7 +1359,7 @@
             return;
           }
           setErrorMessage(response.error, getAuthMessageType(response.error), attemptSessionId);
-          stopAuthLoading();
+          finishAuthRequest(requestId, candidate);
           return;
         }
 
@@ -1319,6 +1375,7 @@
           if (automatic) switchTab('docs');
           showSnilsStep();
           setErrorMessage(response.snilsError === 'invalid' ? 'Неверный СНИЛС.' : 'Для входа введите СНИЛС.', 'warning', attemptSessionId);
+          finishAuthRequest(requestId, candidate);
           return;
         }
 
@@ -1326,12 +1383,12 @@
         const authIdentity = response && response.authIdentity;
         if (!authIdentity || !String(authIdentity.fio || '').trim() || !toServerDate(authIdentity.birthDate)) {
           setErrorMessage('Сервер не вернул подтверждённые данные пользователя.', 'error');
-          stopAuthLoading();
+          finishAuthRequest(requestId, candidate);
           return;
         }
         if (!setEditConfigFromResponse(response.editConfig)) {
           setErrorMessage('Сервер не передал правила редактирования вместе с данными спортсмена.', 'error');
-          stopAuthLoading();
+          finishAuthRequest(requestId, candidate);
           return;
         }
 
@@ -1402,7 +1459,7 @@
         }
         const authenticatedSessionToken = currentAuthSession.sessionToken;
         const authenticatedSessionGeneration = currentAuthSession.generation;
-        stopAuthLoading();
+        finishAuthRequest(requestId, candidate);
         showDocsResult(response, authenticatedSessionToken, authRequestStartedAt, responseReceivedAt);
 
         // Основные данные уже показаны. Получение полного списка не задерживает вход.
@@ -1432,15 +1489,16 @@
           initialResult: 'Автоматический вход запущен'
         });
         if (requestId !== authRequestSequence) return;
+        if (!candidateMatchesSnapshot(candidate)) {
+          finishAuthRequest(requestId, candidate);
+          return;
+        }
         if (automatic && !currentAuthSession) {
           clearTrainingFillAccessCache();
           localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
         }
-        if (candidateMatchesSnapshot(candidate)) {
-          handleDocsRequestFailure(error, attemptSessionId);
-        } else {
-          stopAuthLoading();
-        }
+        handleDocsRequestFailure(error, attemptSessionId);
+        finishAuthRequest(requestId, candidate);
       });
 
     // Проверка авторизации не выполняет запись в журнал и не ждёт её завершения.

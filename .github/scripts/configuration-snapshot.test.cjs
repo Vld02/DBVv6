@@ -249,6 +249,7 @@ test('production server reads edit fields from the published snapshot, not direc
   assert.doesNotMatch(fieldsSetup, /function migrateFieldsConfigSheetToCurrentLayout\(\)/);
   assert.doesNotMatch(documentsConfig, /LEGACY_DOCUMENT_FIELD_HEADER_MAP|aliases/);
   assert.doesNotMatch(source, /LEGACY_DOCUMENT_FIELD_HEADER_MAP|fieldConfig\.aliases/);
+  assert.doesNotMatch(source, /migrateSportRegisterDocumentColumns|ID номер МГФСО \(С\)/);
   assert.match(source, /function validateEditableFieldValue_\([\s\S]*?const editConfig = getActiveEditConfig_\(\);/);
   assert.match(source, /function prepareRowForClient\([\s\S]*?const editConfig = getActiveEditConfig_\(\);/);
   assert.match(snapshot, /getSheetByName\(FIELDS_CONFIG_SHEET_NAME\)/);

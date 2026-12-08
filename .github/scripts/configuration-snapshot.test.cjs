@@ -280,8 +280,22 @@ test('rules sheet uses the five approved columns and supports reordered columns'
   const snapshot = read('google-apps-script/ConfigurationSnapshot.gs');
   const fieldsSetup = read('google-apps-script/ConfigFieldsSetup.gs');
   const documentsConfig = read('google-apps-script/ConfigDocuments.gs');
+  const documentRules = read('google-apps-script/DocumentRules.gs');
+  const clientRules = read('github/static-shell/edit-rules.js');
+  const app = read('github/static-shell/app.js');
+  const bootstrap = read('github/static-shell/bootstrap.js');
+  const serviceWorker = read('github/static-shell/sw.js');
 
   assert.doesNotMatch(source, /EDIT_CONFIG\.(fields|rules)/);
+  assert.doesNotMatch(documentsConfig, /rules\s*:\s*Object\.freeze/);
+  assert.doesNotMatch(documentRules, /special\s*:|maxOffset\s*:|min\s*:/);
+  assert.match(documentRules, /DOCUMENT_RULE_HANDLERS[\s\S]*?YEAR[\s\S]*?validateEnrollmentYearRule_/);
+  assert.match(documentRules, /validateDocumentRuleValue_/);
+  assert.match(clientRules, /CLIENT_RULE_HANDLERS/);
+  assert.doesNotMatch(clientRules, /special\s*:/);
+  assert.doesNotMatch(app, /\.special\b/);
+  assert.match(bootstrap, /\.\/edit-rules\.js[\s\S]*?\.\/app\.js/);
+  assert.ok(serviceWorker.includes("'./edit-rules.js'"));
   assert.match(source, /function getEditConfig\(\)\s*\{\s*return getActiveEditConfig_\(\);/);
   assert.match(fieldsSetup, /function createFieldsSheetFromCurrentConfig\(\)/);
   assert.doesNotMatch(fieldsSetup, /function migrateFieldsConfigSheetToCurrentLayout\(\)/);
@@ -291,6 +305,8 @@ test('rules sheet uses the five approved columns and supports reordered columns'
   assert.match(source, /function validateEditableFieldValue_\([\s\S]*?const editConfig = getActiveEditConfig_\(\);/);
   assert.match(source, /function prepareRowForClient\([\s\S]*?const editConfig = getActiveEditConfig_\(\);/);
   assert.match(snapshot, /getSheetByName\(FIELDS_CONFIG_SHEET_NAME\)/);
+  assert.match(snapshot, /getSheetByName\(RULES_CONFIG_SHEET_NAME\)/);
+  assert.match(fieldsSetup, /function createRulesSheetFromCurrentConfig\(\)/);
   assert.match(snapshot, /PropertiesService\.getScriptProperties\(\)/);
   assert.match(snapshot, /CacheService\.getScriptCache\(\)/);
   assert.match(snapshot, /properties\.setProperty\(CONFIG_SNAPSHOT_ACTIVE_PROPERTY, snapshotId\)/);

@@ -59,12 +59,14 @@ jobs:
           node --check github/static-shell/client-config.js
           node --check github/static-shell/bootstrap.js
           node --check github/static-shell/bridge-client.js
+          node --check github/static-shell/edit-rules.js
           node --check github/static-shell/app.js
           node --check github/static-shell/sw.js
           node --check github/legacy-static-shell-sw.js
           node --check < google-apps-script/Code.gs
           node --check < google-apps-script/Config.gs
           node --check < google-apps-script/ConfigFieldsSetup.gs
+          node --check < google-apps-script/DocumentRules.gs
           node --check < google-apps-script/ConfigurationSnapshot.gs
 
       - name: Run static shell, bridge, and configuration tests
@@ -125,6 +127,7 @@ jobs:
           test -f site/client-config.js
           test -f site/bootstrap.js
           test -f site/bridge-client.js
+          test -f site/edit-rules.js
           test -f site/app.js
           test -f site/sw.js
           test -f site/static-shell/index.html

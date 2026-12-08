@@ -4,6 +4,7 @@
  * @returns {{version:number, app:Object, client:Object}}
  */
 function buildPublicClientConfig_() {
+  const editConfig = getActiveEditConfig_();
   const responsiveConfig = getResponsiveClientConfig_();
   const storageRetention = Object.assign({}, GENERAL_CLIENT_CONFIG.storageRetention);
   if (!Number.isInteger(storageRetention.documentAthleteDirectoryMonths) ||
@@ -30,8 +31,8 @@ function buildPublicClientConfig_() {
     ui: TRAINING_CONFIG.client.ui,
     noGroupLabel: TRAINING_CONFIG.noGroupLabel,
     validation: {
-      enrollmentYearMin: EDIT_CONFIG.rules.YEAR.min,
-      enrollmentYearOffset: EDIT_CONFIG.rules.YEAR.maxOffset
+      enrollmentYearMin: editConfig.rules.YEAR.min,
+      enrollmentYearOffset: editConfig.rules.YEAR.maxOffset
     },
     responsive: responsiveConfig,
     documentSections: DOCUMENTS_CONFIG.client.documentSections
@@ -1355,15 +1356,16 @@ function loadAthleteDirectoryForClient(accessToken, login, password, snils) {
  * @param {string} columnName
  * @returns {Object|null}
  */
-function getDocumentFieldConfig_(columnName) {
+function getDocumentFieldConfig_(columnName, editConfig = null) {
   const name = String(columnName || '');
+  const activeConfig = editConfig || getActiveEditConfig_();
   if (!name) return null;
 
-  if (Object.prototype.hasOwnProperty.call(EDIT_CONFIG.fields, name)) {
-    return EDIT_CONFIG.fields[name];
+  if (Object.prototype.hasOwnProperty.call(activeConfig.fields, name)) {
+    return activeConfig.fields[name];
   }
 
-  for (const fieldConfig of Object.values(EDIT_CONFIG.fields)) {
+  for (const fieldConfig of Object.values(activeConfig.fields)) {
     if (Array.isArray(fieldConfig.aliases) && fieldConfig.aliases.includes(name)) {
       return fieldConfig;
     }
@@ -1451,6 +1453,7 @@ function migrateSportRegisterDocumentColumns() {
  */
 function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowIndex = null, options = {}) {
   const totalStartedAt = Date.now();
+  const editConfig = getActiveEditConfig_();
   const loginCol = header.indexOf(CONFIG.AUTH.loginHeader);
   const birthDateCol = header.indexOf(CONFIG.AUTH.passwordHeader);
   const snilsCol = header.indexOf(CONFIG.AUTH.snilsHeader);
@@ -1475,7 +1478,7 @@ function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowInd
     // FILE-поля хранят URL только на сервере. Клиент получает признак наличия,
     // а содержимое файла выдаётся отдельным авторизованным запросом.
     fileStates: allowedCols.map(i => {
-      const fieldConfig = getDocumentFieldConfig_(header[i]);
+      const fieldConfig = getDocumentFieldConfig_(header[i], editConfig);
       return fieldConfig && fieldConfig.rule === 'FILE'
         ? { hasFile: Boolean(formatCellValue(row[i]).trim()) }
         : null;
@@ -1487,7 +1490,7 @@ function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowInd
   // Конфигурация редактирования передаётся вместе с успешным входом,
   // чтобы браузеру не требовался отдельный запрос getEditConfig().
   const editConfigStartedAt = Date.now();
-  if (options.includeEditConfig === true) response.editConfig = EDIT_CONFIG;
+  if (options.includeEditConfig === true) response.editConfig = editConfig;
   logStage('Подготовка ответа: добавление конфигурации полей', editConfigStartedAt);
 
   // Для администратора выдаётся короткоживущий пропуск на отдельную
@@ -2188,20 +2191,22 @@ function calculateMatch(short, full, maxErrors) {
 /**
  * Возвращает браузеру конфигурацию редактирования из единственного
  * серверного источника истины. Клиент использует её только для UI/UX;
- * updateResultCell() всё равно проверяет права напрямую по EDIT_CONFIG.
+ * updateResultCell() всё равно проверяет права по опубликованному серверному снимку.
  * @returns {{rules:Object, fields:Object}}
  */
 function getEditConfig() {
-  return EDIT_CONFIG;
+  return getActiveEditConfig_();
 }
 
-function getMaxEnrollmentYear_() {
-  return new Date().getFullYear() + EDIT_CONFIG.rules.YEAR.maxOffset;
+function getMaxEnrollmentYear_(editConfig = null) {
+  const activeConfig = editConfig || getActiveEditConfig_();
+  return new Date().getFullYear() + activeConfig.rules.YEAR.maxOffset;
 }
 
-function isEnrollmentYearInRange_(value) {
+function isEnrollmentYearInRange_(value, editConfig = null) {
+  const activeConfig = editConfig || getActiveEditConfig_();
   const year = Number(value);
-  return Number.isInteger(year) && year >= EDIT_CONFIG.rules.YEAR.min && year <= getMaxEnrollmentYear_();
+  return Number.isInteger(year) && year >= activeConfig.rules.YEAR.min && year <= getMaxEnrollmentYear_(activeConfig);
 }
 
 function isValidRuDate_(value) {
@@ -2227,11 +2232,12 @@ function canEditDocumentField_(fieldConfig, adminAccessToken = '', authenticated
 }
 
 function validateEditableFieldValue_(columnName, value, adminAccessToken = '', authenticatedIdentity = null) {
-  const fieldConfig = getDocumentFieldConfig_(columnName);
+  const editConfig = getActiveEditConfig_();
+  const fieldConfig = getDocumentFieldConfig_(columnName, editConfig);
   if (!fieldConfig) throw new Error('Поле не настроено для редактирования.');
   if (!canEditDocumentField_(fieldConfig, adminAccessToken, authenticatedIdentity)) throw new Error('Изменение этого поля запрещено.');
 
-  const rule = EDIT_CONFIG.rules[fieldConfig.rule];
+  const rule = editConfig.rules[fieldConfig.rule];
   if (!rule) throw new Error('Для поля не найдено правило проверки.');
 
   if (rule.special === 'file') {
@@ -2248,8 +2254,8 @@ function validateEditableFieldValue_(columnName, value, adminAccessToken = '', a
     throw new Error(`Значение поля "${columnName}" не соответствует правилу: ${fieldConfig.rule}.`);
   }
 
-  if (rule.special === 'year' && !isEnrollmentYearInRange_(normalizedValue)) {
-    throw new Error(`Год должен быть в диапазоне ${EDIT_CONFIG.rules.YEAR.min}-${getMaxEnrollmentYear_()}.`);
+  if (rule.special === 'year' && !isEnrollmentYearInRange_(normalizedValue, editConfig)) {
+    throw new Error(`Год должен быть в диапазоне ${editConfig.rules.YEAR.min}-${getMaxEnrollmentYear_(editConfig)}.`);
   }
 
   if (rule.special === 'date' && !isValidRuDate_(normalizedValue)) {

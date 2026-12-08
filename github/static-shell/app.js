@@ -2075,7 +2075,7 @@
     if (!fieldLink || typeof fieldLink !== 'object') return '';
 
     const fieldUrl = typeof fieldLink.url === 'string' ? fieldLink.url.trim() : '';
-    if (!/^https:\\/\\/[^\\s]+$/i.test(fieldUrl)) return '';
+    if (!/^https:\/\/[^\s]+$/i.test(fieldUrl)) return '';
 
     const fieldLabel = typeof fieldLink.label === 'string' && fieldLink.label.trim()
       ? fieldLink.label.trim()

@@ -1,0 +1,447 @@
+/**
+ * ПУБЛИКАЦИЯ И ХРАНЕНИЕ СНИМКА КОНФИГУРАЦИИ
+ *
+ * Первый подключённый конфигурационный лист — «Поля».
+ * Лист «Правила» пока остаётся в EDIT_CONFIG.rules (ConfigDocuments.gs).
+ *
+ * Команда «Сохранить настройки» читает лист «Поля», проверяет его и публикует
+ * общий editConfig в ScriptProperties + ScriptCache.
+ *
+ * При обычной работе сайта конфигурационная таблица не читается:
+ * сначала используется ScriptCache, при промахе — ScriptProperties.
+ * До первой публикации сохраняется обратная совместимость с EDIT_CONFIG в коде.
+ */
+
+const CONFIG_SNAPSHOT_FORMAT_VERSION = 1;
+const CONFIG_SNAPSHOT_ACTIVE_PROPERTY = 'dbv6_config_active_snapshot_v1';
+const CONFIG_SNAPSHOT_PROPERTY_PREFIX = 'dbv6_config_snapshot_v1_';
+const CONFIG_SNAPSHOT_CACHE_KEY = 'dbv6_edit_config_snapshot_v1';
+const CONFIG_SNAPSHOT_CACHE_TTL_SECONDS = 21600;
+const CONFIG_SNAPSHOT_PROPERTY_CHUNK_LENGTH = 1500;
+const CONFIG_SNAPSHOT_MAX_BYTES = 200 * 1024;
+
+/**
+ * Устанавливает меню «Настройки» в той же Google-таблице.
+ * Запустить вручную один раз после добавления файла в Apps Script.
+ * Для автономного проекта создаётся installable onOpen trigger.
+ */
+function installConfigurationMenuTrigger() {
+  const spreadsheet = getSpreadsheet();
+  const spreadsheetId = spreadsheet.getId();
+  const handlerName = 'addConfigurationMenu_';
+  const exists = ScriptApp.getProjectTriggers().some(function(trigger) {
+    if (trigger.getHandlerFunction() !== handlerName ||
+        trigger.getEventType() !== ScriptApp.EventType.ON_OPEN) {
+      return false;
+    }
+    return typeof trigger.getTriggerSourceId !== 'function' ||
+      trigger.getTriggerSourceId() === spreadsheetId;
+  });
+
+  if (!exists) {
+    ScriptApp.newTrigger(handlerName)
+      .forSpreadsheet(spreadsheet)
+      .onOpen()
+      .create();
+  }
+
+  spreadsheet.toast(
+    exists ? 'Меню «Настройки» уже подключено.' : 'Меню «Настройки» подключено. Обнови таблицу.',
+    'ДБВv6',
+    8
+  );
+}
+
+/** Обработчик установленного триггера открытия таблицы. */
+function addConfigurationMenu_() {
+  SpreadsheetApp.getUi()
+    .createMenu('Настройки')
+    .addItem('Сохранить настройки', 'publishConfigurationSnapshot')
+    .addToUi();
+}
+
+/**
+ * Читает текущий лист «Поля», объединяет его с пока ещё программными правилами
+ * и публикует новую конфигурацию. При любой ошибке предыдущая версия остаётся активной.
+ */
+function publishConfigurationSnapshot() {
+  const startedAt = Date.now();
+  const spreadsheet = getSpreadsheet();
+  const sheet = spreadsheet.getSheetByName(FIELDS_CONFIG_SHEET_NAME);
+
+  if (!sheet) {
+    throw new Error('Не найден лист «' + FIELDS_CONFIG_SHEET_NAME + '». Сначала создай его.');
+  }
+
+  const fields = readFieldsConfigSheet_(sheet);
+  const rules = EDIT_CONFIG.rules;
+  validateFieldsConfig_(fields, rules);
+
+  const snapshot = {
+    formatVersion: CONFIG_SNAPSHOT_FORMAT_VERSION,
+    publishedAt: new Date().toISOString(),
+    editConfig: {
+      fields: fields,
+      rules: rules
+    }
+  };
+
+  const serialized = JSON.stringify(snapshot);
+  const byteLength = Utilities.newBlob(serialized, 'application/json').getBytes().length;
+  if (byteLength > CONFIG_SNAPSHOT_MAX_BYTES) {
+    throw new Error(
+      'Конфигурация слишком большая для безопасной публикации: ' +
+      byteLength + ' байт. Допустимый размер сейчас ' +
+      CONFIG_SNAPSHOT_MAX_BYTES + ' байт.'
+    );
+  }
+
+  storeConfigurationSnapshot_(serialized);
+  spreadsheet.toast(
+    'Настройки опубликованы. Полей: ' + Object.keys(fields).length + '.',
+    'ДБВv6',
+    8
+  );
+  Logger.log(
+    'Опубликована конфигурация. Полей: ' + Object.keys(fields).length +
+    ', размер: ' + byteLength + ' байт, время подготовки: ' + (Date.now() - startedAt) + ' мс.'
+  );
+}
+
+/** Преобразует табличный лист «Поля» в объект, совместимый с EDIT_CONFIG.fields. */
+function readFieldsConfigSheet_(sheet) {
+  const lastColumn = sheet.getLastColumn();
+  if (lastColumn < FIELDS_CONFIG_COLUMNS.length) {
+    throw new Error('На листе «Поля» не хватает столбцов конфигурации.');
+  }
+
+  const headers = sheet.getRange(1, 1, 1, lastColumn).getDisplayValues()[0]
+    .map(function(value) { return String(value || '').trim(); });
+  const headerIndexes = {};
+
+  headers.forEach(function(header, index) {
+    if (!header) return;
+    if (Object.prototype.hasOwnProperty.call(headerIndexes, header)) {
+      throw new Error('На листе «Поля» повторяется заголовок столбца «' + header + '».');
+    }
+    headerIndexes[header] = index;
+  });
+
+  const missingHeaders = FIELDS_CONFIG_COLUMNS.filter(function(header) {
+    return !Object.prototype.hasOwnProperty.call(headerIndexes, header);
+  });
+  const unknownHeaders = headers.filter(function(header) {
+    return header && FIELDS_CONFIG_COLUMNS.indexOf(header) === -1;
+  });
+  if (missingHeaders.length || unknownHeaders.length) {
+    const details = [];
+    if (missingHeaders.length) details.push('Не найдены столбцы: ' + missingHeaders.join(', '));
+    if (unknownHeaders.length) details.push('Неизвестные столбцы: ' + unknownHeaders.join(', '));
+    throw new Error('Структура листа «Поля» не соответствует ожидаемой. ' + details.join('. ') + '.');
+  }
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) throw new Error('Лист «Поля» не содержит ни одного поля.');
+
+  const rows = sheet.getRange(2, 1, lastRow - 1, lastColumn).getValues();
+  const fields = {};
+  const seenAliases = {};
+
+  rows.forEach(function(row, rowOffset) {
+    const rowNumber = rowOffset + 2;
+    const fieldName = readFieldConfigText_(row, headerIndexes, 'Заголовок поля');
+
+    if (!fieldName) {
+      const hasOtherValues = row.some(function(value) {
+        return value !== '' && value !== null && value !== false;
+      });
+      if (hasOtherValues) {
+        throw new Error('В строке ' + rowNumber + ' листа «Поля» не заполнен заголовок поля.');
+      }
+      return;
+    }
+
+    if (Object.prototype.hasOwnProperty.call(fields, fieldName)) {
+      throw new Error('Поле «' + fieldName + '» повторяется (строка ' + rowNumber + ').');
+    }
+
+    const editableLabel = readFieldConfigText_(row, headerIndexes, 'Редактирование');
+    const editableMap = {
+      'Да': true,
+      'Нет': false,
+      'Только администратор': 'admin'
+    };
+    if (!Object.prototype.hasOwnProperty.call(editableMap, editableLabel)) {
+      throw new Error(
+        'В строке ' + rowNumber + ' поля «' + fieldName +
+        '» неверно заполнено «Редактирование». Выбери Да, Нет или Только администратор.'
+      );
+    }
+
+    const ruleName = readFieldConfigText_(row, headerIndexes, 'Правило');
+    if (!ruleName) {
+      throw new Error('У поля «' + fieldName + '» не указано правило.');
+    }
+
+    const required = readFieldConfigBoolean_(row, headerIndexes, 'Обязательное', rowNumber);
+    const isIdentityField = readFieldConfigBoolean_(row, headerIndexes, 'Поле идентификации', rowNumber);
+    const config = {
+      editable: editableMap[editableLabel],
+      rule: ruleName,
+      required: required,
+      isIdentityField: isIdentityField
+    };
+
+    assignOptionalFieldText_(config, 'displayTitle', row, headerIndexes, 'Название в интерфейсе');
+    assignOptionalFieldText_(config, 'description', row, headerIndexes, 'Описание');
+    assignOptionalFieldText_(config, 'instruction', row, headerIndexes, 'Инструкция');
+    assignOptionalFieldText_(config, 'image', row, headerIndexes, 'Изображение');
+
+    const sourceSheet = readFieldConfigText_(row, headerIndexes, 'Лист-источник подсказок');
+    const sourceHeader = readFieldConfigText_(row, headerIndexes, 'Столбец подсказок');
+    const startRowValue = row[headerIndexes['Первая строка подсказок']];
+    const hasSuggestions = Boolean(sourceSheet || sourceHeader || startRowValue !== '' && startRowValue !== null);
+    if (hasSuggestions) {
+      const startRow = Number(startRowValue);
+      if (!sourceSheet || !sourceHeader || !Number.isInteger(startRow) || startRow < 1) {
+        throw new Error('У поля «' + fieldName + '» не полностью заполнены настройки подсказок.');
+      }
+      config.suggestions = {
+        sourceSheet: sourceSheet,
+        sourceHeader: sourceHeader,
+        startRow: startRow
+      };
+    }
+
+    const aliasesText = readFieldConfigText_(row, headerIndexes, 'Прежние заголовки');
+    if (aliasesText) {
+      config.aliases = aliasesText.split(/\r?\n/)
+        .map(function(alias) { return alias.trim(); })
+        .filter(Boolean);
+      if (new Set(config.aliases).size !== config.aliases.length) {
+        throw new Error('У поля «' + fieldName + '» повторяются прежние заголовки.');
+      }
+      config.aliases.forEach(function(alias) {
+        if (alias === fieldName || Object.prototype.hasOwnProperty.call(seenAliases, alias)) {
+          throw new Error('Прежний заголовок «' + alias + '» назначен нескольким полям.');
+        }
+        seenAliases[alias] = fieldName;
+      });
+    }
+
+    const fileTemplate = readFieldConfigText_(row, headerIndexes, 'Шаблон имени файла');
+    const fileTemplateUrl = readFieldConfigText_(row, headerIndexes, 'Ссылка на шаблон файла');
+    if (fileTemplate || fileTemplateUrl) {
+      config.file = {};
+      if (fileTemplate) config.file.template = fileTemplate;
+      if (fileTemplateUrl) config.file.templateUrl = fileTemplateUrl;
+    }
+
+    const linkUrl = readFieldConfigText_(row, headerIndexes, 'Ссылка рядом с полем');
+    const linkLabel = readFieldConfigText_(row, headerIndexes, 'Текст ссылки');
+    if (linkUrl || linkLabel) {
+      if (!/^https?:\/\//i.test(linkUrl) || !linkLabel) {
+        throw new Error('У поля «' + fieldName + '» ссылка и её подпись должны быть заполнены вместе.');
+      }
+      config.link = { url: linkUrl, label: linkLabel };
+    }
+
+    assignOptionalFieldText_(config, 'onSave', row, headerIndexes, 'Действие после сохранения');
+    fields[fieldName] = config;
+  });
+
+  if (Object.keys(fields).length === 0) {
+    throw new Error('На листе «Поля» нет заполненных полей.');
+  }
+
+  Object.keys(seenAliases).forEach(function(alias) {
+    if (Object.prototype.hasOwnProperty.call(fields, alias)) {
+      throw new Error('Прежний заголовок «' + alias + '» совпадает с текущим названием другого поля.');
+    }
+  });
+
+  return fields;
+}
+
+/** Читает текстовую ячейку, не преобразуя числовое значение в строку незаметно. */
+function readFieldConfigText_(row, headerIndexes, header) {
+  const value = row[headerIndexes[header]];
+  if (value === '' || value === null || value === undefined) return '';
+  if (typeof value !== 'string') {
+    throw new Error('В столбце «' + header + '» ожидается текст.');
+  }
+  return value.trim();
+}
+
+/** Читает необязательное текстовое свойство и добавляет его только при заполнении. */
+function assignOptionalFieldText_(target, property, row, headerIndexes, header) {
+  const value = readFieldConfigText_(row, headerIndexes, header);
+  if (value) target[property] = value;
+}
+
+/** Флажки Google Sheets должны возвращать true/false. Пустая ячейка считается false. */
+function readFieldConfigBoolean_(row, headerIndexes, header, rowNumber) {
+  const value = row[headerIndexes[header]];
+  if (value === true || value === false) return value;
+  if (value === '' || value === null) return false;
+  throw new Error('В строке ' + rowNumber + ' столбец «' + header + '» должен содержать флажок.');
+}
+
+/** Проверяет связи листа «Поля» с текущим каталогом правил. */
+function validateFieldsConfig_(fields, rules) {
+  if (!rules || typeof rules !== 'object') {
+    throw new Error('Не найдена конфигурация правил EDIT_CONFIG.rules.');
+  }
+
+  const aliases = {};
+  Object.keys(fields).forEach(function(fieldName) {
+    const field = fields[fieldName];
+    if (!Object.prototype.hasOwnProperty.call(rules, field.rule)) {
+      throw new Error('Поле «' + fieldName + '» ссылается на отсутствующее правило «' + field.rule + '».');
+    }
+    if (field.onSave && field.onSave !== 'UPDATE_SCHOOL_DATE') {
+      throw new Error('У поля «' + fieldName + '» указано неподдерживаемое действие «' + field.onSave + '».');
+    }
+    (field.aliases || []).forEach(function(alias) {
+      if (Object.prototype.hasOwnProperty.call(aliases, alias)) {
+        throw new Error('Прежний заголовок «' + alias + '» назначен нескольким полям.');
+      }
+      aliases[alias] = fieldName;
+    });
+  });
+}
+
+/**
+ * Возвращает опубликованный editConfig.
+ * CacheService проверяется первым. ScriptProperties читается только при промахе.
+ * До первой публикации возвращается исходный EDIT_CONFIG из кода.
+ */
+function getActiveEditConfig_() {
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get(CONFIG_SNAPSHOT_CACHE_KEY);
+  if (cached) {
+    const cachedSnapshot = parseConfigurationSnapshot_(cached, 'ScriptCache');
+    if (cachedSnapshot) return cachedSnapshot.editConfig;
+    cache.remove(CONFIG_SNAPSHOT_CACHE_KEY);
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    // Повторная проверка нужна: другой запрос мог восстановить кэш,
+    // пока этот запрос ожидал блокировку.
+    const cachedAfterLock = cache.get(CONFIG_SNAPSHOT_CACHE_KEY);
+    if (cachedAfterLock) {
+      const cachedSnapshot = parseConfigurationSnapshot_(cachedAfterLock, 'ScriptCache');
+      if (cachedSnapshot) return cachedSnapshot.editConfig;
+      cache.remove(CONFIG_SNAPSHOT_CACHE_KEY);
+    }
+
+    const properties = PropertiesService.getScriptProperties();
+    const snapshotId = properties.getProperty(CONFIG_SNAPSHOT_ACTIVE_PROPERTY);
+    if (!snapshotId) return EDIT_CONFIG;
+
+    const serialized = readConfigurationSnapshotFromProperties_(properties, snapshotId);
+    const snapshot = parseConfigurationSnapshot_(serialized, 'ScriptProperties');
+    cache.put(CONFIG_SNAPSHOT_CACHE_KEY, serialized, CONFIG_SNAPSHOT_CACHE_TTL_SECONDS);
+    return snapshot.editConfig;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Проверяет JSON и версию сохранённого снимка. */
+function parseConfigurationSnapshot_(serialized, source) {
+  let snapshot;
+  try {
+    snapshot = JSON.parse(serialized);
+  } catch (error) {
+    throw new Error('Повреждён снимок конфигурации в ' + source + ': некорректный JSON.');
+  }
+
+  if (!snapshot ||
+      snapshot.formatVersion !== CONFIG_SNAPSHOT_FORMAT_VERSION ||
+      !snapshot.editConfig ||
+      !snapshot.editConfig.fields ||
+      !snapshot.editConfig.rules ||
+      typeof snapshot.editConfig.fields !== 'object' ||
+      typeof snapshot.editConfig.rules !== 'object') {
+    throw new Error('Снимок конфигурации в ' + source + ' имеет неподдерживаемую структуру.');
+  }
+  return snapshot;
+}
+
+/** Собирает все части постоянного снимка из ScriptProperties. */
+function readConfigurationSnapshotFromProperties_(properties, snapshotId) {
+  const prefix = CONFIG_SNAPSHOT_PROPERTY_PREFIX + snapshotId + '_';
+  const countValue = properties.getProperty(prefix + 'count');
+  const count = Number(countValue);
+  if (!Number.isInteger(count) || count < 1) {
+    throw new Error('Не найдены части опубликованной конфигурации. Повторно сохрани настройки.');
+  }
+
+  const parts = [];
+  for (let index = 0; index < count; index += 1) {
+    const part = properties.getProperty(prefix + index);
+    if (part === null) {
+      throw new Error('Отсутствует часть ' + (index + 1) + ' опубликованной конфигурации.');
+    }
+    parts.push(part);
+  }
+  return parts.join('');
+}
+
+/**
+ * Сохраняет новую версию. Все части записываются до смены активного указателя.
+ * При ошибке старый указатель и предыдущая рабочая конфигурация сохраняются.
+ */
+function storeConfigurationSnapshot_(serialized) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+
+  const properties = PropertiesService.getScriptProperties();
+  const cache = CacheService.getScriptCache();
+  const snapshotId = Utilities.getUuid();
+  const prefix = CONFIG_SNAPSHOT_PROPERTY_PREFIX + snapshotId + '_';
+  const chunks = [];
+  for (let offset = 0; offset < serialized.length; offset += CONFIG_SNAPSHOT_PROPERTY_CHUNK_LENGTH) {
+    chunks.push(serialized.slice(offset, offset + CONFIG_SNAPSHOT_PROPERTY_CHUNK_LENGTH));
+  }
+
+  try {
+    const values = {};
+    values[prefix + 'count'] = String(chunks.length);
+    chunks.forEach(function(chunk, index) {
+      values[prefix + index] = chunk;
+    });
+    properties.setProperties(values, false);
+
+    const verification = readConfigurationSnapshotFromProperties_(properties, snapshotId);
+    if (verification !== serialized) {
+      throw new Error('Контрольное чтение новой конфигурации не совпало с исходными данными.');
+    }
+
+    // Переключение выполняется последним: до него опубликованной остаётся старая версия.
+    properties.setProperty(CONFIG_SNAPSHOT_ACTIVE_PROPERTY, snapshotId);
+    cache.remove(CONFIG_SNAPSHOT_CACHE_KEY);
+    cache.put(CONFIG_SNAPSHOT_CACHE_KEY, serialized, CONFIG_SNAPSHOT_CACHE_TTL_SECONDS);
+
+    // Удаляем только старые версии снимка после успешного переключения.
+    const allProperties = properties.getProperties();
+    Object.keys(allProperties).forEach(function(key) {
+      if (key.indexOf(CONFIG_SNAPSHOT_PROPERTY_PREFIX) === 0 &&
+          key.indexOf(prefix) !== 0) {
+        properties.deleteProperty(key);
+      }
+    });
+  } catch (error) {
+    // Незавершённые новые части не должны оставаться в хранилище.
+    const allProperties = properties.getProperties();
+    Object.keys(allProperties).forEach(function(key) {
+      if (key.indexOf(prefix) === 0) properties.deleteProperty(key);
+    });
+    throw error;
+  } finally {
+    lock.releaseLock();
+  }
+}

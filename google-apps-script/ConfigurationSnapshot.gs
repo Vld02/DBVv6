@@ -1,15 +1,12 @@
 /**
  * ПУБЛИКАЦИЯ И ХРАНЕНИЕ СНИМКА КОНФИГУРАЦИИ
  *
- * Первый подключённый конфигурационный лист — «Поля».
- * Лист «Правила» пока остаётся в EDIT_CONFIG.rules (ConfigDocuments.gs).
- *
- * Команда «Сохранить конфигурации» читает лист «Поля», проверяет его и публикует
- * общий editConfig в ScriptProperties + ScriptCache.
+ * Настройки редактирования читаются из двух листов: «Поля» и «Правила».
+ * Этот файл проверяет обе таблицы и публикует единый editConfig.
  *
  * При обычной работе сайта конфигурационная таблица не читается:
  * сначала используется ScriptCache, при промахе — ScriptProperties.
- * До первой публикации сохраняется обратная совместимость с EDIT_CONFIG в коде.
+ * До первой публикации используются исходные настройки из кода.
  */
 
 const CONFIG_SNAPSHOT_FORMAT_VERSION = 1;
@@ -27,14 +24,19 @@ const CONFIG_SNAPSHOT_MAX_BYTES = 200 * 1024;
 function publishConfigurationSnapshot() {
   const startedAt = Date.now();
   const spreadsheet = getSpreadsheet();
-  const sheet = spreadsheet.getSheetByName(FIELDS_CONFIG_SHEET_NAME);
+  const fieldsSheet = spreadsheet.getSheetByName(FIELDS_CONFIG_SHEET_NAME);
+  const rulesSheet = spreadsheet.getSheetByName(RULES_CONFIG_SHEET_NAME);
 
-  if (!sheet) {
+  if (!fieldsSheet) {
     throw new Error('Не найден лист «' + FIELDS_CONFIG_SHEET_NAME + '». Сначала создай его.');
   }
+  if (!rulesSheet) {
+    throw new Error('Не найден лист «' + RULES_CONFIG_SHEET_NAME + '». Сначала создай его.');
+  }
 
-  const fields = readFieldsConfigSheet_(sheet);
-  const rules = EDIT_CONFIG.rules;
+  const rules = readRulesConfigSheet_(rulesSheet);
+  validateRulesConfig_(rules);
+  const fields = readFieldsConfigSheet_(fieldsSheet);
   validateFieldsConfig_(fields, rules);
 
   const snapshot = {
@@ -222,10 +224,131 @@ function readFieldConfigBoolean_(row, headerIndexes, header, rowNumber) {
   throw new Error('В строке ' + rowNumber + ' столбец «' + header + '» должен содержать флажок.');
 }
 
+/** Преобразует лист «Правила» в каталог настроек, связывая строки с кодами правил. */
+function readRulesConfigSheet_(sheet) {
+  const lastColumn = sheet.getLastColumn();
+  if (lastColumn < RULES_CONFIG_COLUMNS.length) {
+    throw new Error('На листе «Правила» не хватает столбцов конфигурации.');
+  }
+
+  const headers = sheet.getRange(1, 1, 1, lastColumn).getDisplayValues()[0]
+    .map(function(value) { return String(value || '').trim(); });
+  const headerIndexes = {};
+  headers.forEach(function(header, index) {
+    if (!header) return;
+    if (Object.prototype.hasOwnProperty.call(headerIndexes, header)) {
+      throw new Error('На листе «Правила» повторяется заголовок столбца «' + header + '».');
+    }
+    headerIndexes[header] = index;
+  });
+
+  const missingHeaders = RULES_CONFIG_COLUMNS.filter(function(header) {
+    return !Object.prototype.hasOwnProperty.call(headerIndexes, header);
+  });
+  const unknownHeaders = headers.filter(function(header) {
+    return header && RULES_CONFIG_COLUMNS.indexOf(header) === -1;
+  });
+  if (missingHeaders.length || unknownHeaders.length) {
+    const details = [];
+    if (missingHeaders.length) details.push('Не найдены столбцы: ' + missingHeaders.join(', '));
+    if (unknownHeaders.length) details.push('Неизвестные столбцы: ' + unknownHeaders.join(', '));
+    throw new Error('Структура листа «Правила» не соответствует ожидаемой. ' + details.join('. ') + '.');
+  }
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) throw new Error('Лист «Правила» не содержит правил.');
+  const rows = sheet.getRange(2, 1, lastRow - 1, lastColumn).getValues();
+  const rules = {};
+
+  rows.forEach(function(row, rowOffset) {
+    const rowNumber = rowOffset + 2;
+    const ruleName = readRuleConfigText_(row, headerIndexes, 'Код правила');
+    if (!ruleName) {
+      const hasOtherValues = row.some(function(value) {
+        return value !== '' && value !== null && value !== false;
+      });
+      if (hasOtherValues) throw new Error('В строке ' + rowNumber + ' листа «Правила» не заполнен код правила.');
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(rules, ruleName)) {
+      throw new Error('На листе «Правила» код «' + ruleName + '» указан повторно.');
+    }
+    if (!Object.prototype.hasOwnProperty.call(DOCUMENT_RULES_DEFAULTS, ruleName)) {
+      throw new Error('В строке ' + rowNumber + ' листа «Правила» указан неизвестный код правила «' + ruleName + '».');
+    }
+
+    const description = readRuleConfigText_(row, headerIndexes, 'Описание');
+    const placeholder = readRuleConfigText_(row, headerIndexes, 'Placeholder');
+    const regex = readRuleConfigText_(row, headerIndexes, 'Regex');
+    if (!regex) throw new Error('У правила «' + ruleName + '» не заполнен Regex.');
+    try {
+      new RegExp(regex);
+    } catch (error) {
+      throw new Error('У правила «' + ruleName + '» некорректное регулярное выражение: ' + error.message);
+    }
+
+    const maxLengthValue = row[headerIndexes['Максимальная длина']];
+    const rule = { description: description, placeholder: placeholder, regex: regex };
+    if (maxLengthValue !== '' && maxLengthValue !== null && maxLengthValue !== undefined) {
+      const maxLength = Number(maxLengthValue);
+      if (!Number.isInteger(maxLength) || maxLength < 1) {
+        throw new Error('Максимальная длина правила «' + ruleName + '» должна быть положительным целым числом.');
+      }
+      rule.maxLength = maxLength;
+    }
+    rules[ruleName] = rule;
+  });
+  return rules;
+}
+
+function readRuleConfigText_(row, headerIndexes, header) {
+  const value = row[headerIndexes[header]];
+  if (value === '' || value === null || value === undefined) return '';
+  if (typeof value !== 'string') {
+    throw new Error('В столбце «' + header + '» листа «Правила» ожидается текст.');
+  }
+  return value.trim();
+}
+
+/** Проверяет полноту и корректность каталога правил перед публикацией. */
+function validateRulesConfig_(rules) {
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules)) {
+    throw new Error('Не найдена конфигурация правил из листа «Правила».');
+  }
+  const expectedNames = Object.keys(DOCUMENT_RULES_DEFAULTS);
+  const missingNames = expectedNames.filter(function(name) {
+    return !Object.prototype.hasOwnProperty.call(rules, name);
+  });
+  const unknownNames = Object.keys(rules).filter(function(name) {
+    return !Object.prototype.hasOwnProperty.call(DOCUMENT_RULES_DEFAULTS, name);
+  });
+  if (missingNames.length || unknownNames.length) {
+    const details = [];
+    if (missingNames.length) details.push('Не найдены правила: ' + missingNames.join(', '));
+    if (unknownNames.length) details.push('Неизвестные правила: ' + unknownNames.join(', '));
+    throw new Error('Каталог листа «Правила» неполный или содержит неподдерживаемые коды. ' + details.join('. ') + '.');
+  }
+  Object.keys(rules).forEach(function(name) {
+    const rule = rules[name];
+    if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
+      throw new Error('Настройки правила «' + name + '» имеют некорректный формат.');
+    }
+    if (typeof rule.description !== 'string' || typeof rule.placeholder !== 'string' ||
+        typeof rule.regex !== 'string' || !rule.regex) {
+      throw new Error('У правила «' + name + '» должны быть заполнены описание, placeholder и Regex.');
+    }
+    try { new RegExp(rule.regex); }
+    catch (error) { throw new Error('У правила «' + name + '» некорректный Regex: ' + error.message); }
+    if (rule.maxLength !== undefined && (!Number.isInteger(rule.maxLength) || rule.maxLength < 1)) {
+      throw new Error('Максимальная длина правила «' + name + '» должна быть положительным целым числом.');
+    }
+  });
+}
+
 /** Проверяет связи листа «Поля» с текущим каталогом правил. */
 function validateFieldsConfig_(fields, rules) {
   if (!rules || typeof rules !== 'object') {
-    throw new Error('Не найдена конфигурация правил EDIT_CONFIG.rules.');
+    throw new Error('Не найдена конфигурация правил из листа «Правила».');
   }
 
   Object.keys(fields).forEach(function(fieldName) {
@@ -291,7 +414,7 @@ function getActiveEditConfig_() {
 
     const properties = PropertiesService.getScriptProperties();
     const snapshotId = properties.getProperty(CONFIG_SNAPSHOT_ACTIVE_PROPERTY);
-    if (!snapshotId) return EDIT_CONFIG;
+    if (!snapshotId) return { fields: EDIT_CONFIG.fields, rules: DOCUMENT_RULES_DEFAULTS };
 
     const serialized = readConfigurationSnapshotFromProperties_(properties, snapshotId);
     const snapshot = parseConfigurationSnapshot_(serialized, 'ScriptProperties');

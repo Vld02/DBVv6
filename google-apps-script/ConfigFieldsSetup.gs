@@ -344,7 +344,7 @@ function buildFieldsConfigRow_(fieldName, fieldConfig, rules) {
     throw new Error('suggestions.startRow у поля «' + fieldName + '» должно быть целым числом от 1.');
   }
 
-  if (link.url !== undefined && link.url !== '' && !/^https:\\/\\//i.test(String(link.url))) {
+  if (link.url !== undefined && link.url !== '' && !/^https:\/\//i.test(String(link.url))) {
     throw new Error('Ссылка у поля «' + fieldName + '» должна начинаться с https://.');
   }
   if (!link.url && link.label) {

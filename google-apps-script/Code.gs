@@ -4,7 +4,6 @@
  * @returns {{version:number, app:Object, client:Object}}
  */
 function buildPublicClientConfig_() {
-  const editConfig = getActiveEditConfig_();
   const responsiveConfig = getResponsiveClientConfig_();
   const storageRetention = Object.assign({}, GENERAL_CLIENT_CONFIG.storageRetention);
   if (!Number.isInteger(storageRetention.documentAthleteDirectoryMonths) ||
@@ -30,10 +29,7 @@ function buildPublicClientConfig_() {
     },
     ui: TRAINING_CONFIG.client.ui,
     noGroupLabel: TRAINING_CONFIG.noGroupLabel,
-    validation: {
-      enrollmentYearMin: editConfig.rules.YEAR.min,
-      enrollmentYearOffset: editConfig.rules.YEAR.maxOffset
-    },
+    validation: getEnrollmentYearValidationConfig_(),
     responsive: responsiveConfig,
     documentSections: DOCUMENTS_CONFIG.client.documentSections
   };
@@ -2120,32 +2116,6 @@ function getEditConfig() {
   return getActiveEditConfig_();
 }
 
-function getMaxEnrollmentYear_(editConfig = null) {
-  const activeConfig = editConfig || getActiveEditConfig_();
-  return new Date().getFullYear() + activeConfig.rules.YEAR.maxOffset;
-}
-
-function isEnrollmentYearInRange_(value, editConfig = null) {
-  const activeConfig = editConfig || getActiveEditConfig_();
-  const year = Number(value);
-  return Number.isInteger(year) && year >= activeConfig.rules.YEAR.min && year <= getMaxEnrollmentYear_(activeConfig);
-}
-
-function isValidRuDate_(value) {
-  const match = String(value || '').match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
-  if (!match) return false;
-
-  const day = Number(match[1]);
-  const month = Number(match[2]);
-  const year = Number(match[3]);
-
-  if (month < 1 || month > 12) return false;
-  if (day < 1) return false;
-
-  const daysInMonth = new Date(year, month, 0).getDate();
-  return day <= daysInMonth;
-}
-
 function canEditDocumentField_(fieldConfig, adminAccessToken = '', authenticatedIdentity = null) {
   if (!fieldConfig) return false;
   if (fieldConfig.editable === true) return true;
@@ -2162,11 +2132,8 @@ function validateEditableFieldValue_(columnName, value, adminAccessToken = '', a
   const rule = editConfig.rules[fieldConfig.rule];
   if (!rule) throw new Error('Для поля не найдено правило проверки.');
 
-  if (rule.special === 'file') {
-    throw new Error('Файл можно изменить только через прикрепление.');
-  }
-
   const normalizedValue = String(value ?? '').trim();
+  validateDocumentRuleValue_(fieldConfig.rule, normalizedValue, columnName);
   if (normalizedValue === '') {
     if (fieldConfig.required) throw new Error('Обязательное поле нельзя оставить пустым.');
     return { fieldConfig, rule, value: normalizedValue };
@@ -2176,13 +2143,7 @@ function validateEditableFieldValue_(columnName, value, adminAccessToken = '', a
     throw new Error(`Значение поля "${columnName}" не соответствует правилу: ${fieldConfig.rule}.`);
   }
 
-  if (rule.special === 'year' && !isEnrollmentYearInRange_(normalizedValue, editConfig)) {
-    throw new Error(`Год должен быть в диапазоне ${editConfig.rules.YEAR.min}-${getMaxEnrollmentYear_(editConfig)}.`);
-  }
 
-  if (rule.special === 'date' && !isValidRuDate_(normalizedValue)) {
-    throw new Error(`Значение поля "${columnName}" не является корректной календарной датой.`);
-  }
 
   return { fieldConfig, rule, value: normalizedValue };
 }
@@ -2290,7 +2251,7 @@ function updateResultCell(login, password, snils, columnName, value, adminAccess
     const identityChanged = Boolean(validation.fieldConfig.isIdentityField && oldValue !== validation.value);
     const historyTimestamp = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, `${CONFIG.DATE_FORMAT} HH:mm:ss`);
     const changed = setValueWithSiteEditNote_(cell, validation.value, historyTimestamp, {
-      isDate: validation.rule.special === 'date'
+      isDate: validation.fieldConfig.rule === 'DATE_RU'
     });
     const onSaveChanged = changed
       ? runFieldOnSaveAction_(validation.fieldConfig, sheet, header, rowIndex, historyTimestamp)

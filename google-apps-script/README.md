@@ -7,6 +7,7 @@
 - `ConfigDocuments.gs` — поля документов и настройки файлов.
 - `ConfigTraining.gs` — посещаемость, форма и таблица ответов.
 - `TechnicalConfig.gs` — внутренние ключи кэша и локальных данных.
+- `Menu.gs` — единое меню рабочей таблицы, включая публикацию конфигурации.
 - `LocalShellBridge.html` — iframe-мост между GitHub Pages и Apps Script.
 - `NewDomainNotice.html` — уведомление о новом адресе при открытии `/exec`.
 
@@ -16,10 +17,13 @@
 
 1. Открой его редактор.
 2. Для файлов с совпадающими именами замени содержимое кодом из этой папки.
-3. Добавь HTML-файл `LocalShellBridge` с содержимым `LocalShellBridge.html`.
-4. Добавь HTML-файл `NewDomainNotice` с содержимым `NewDomainNotice.html`.
-5. Удали из проекта Apps Script прежний HTML-файл `index`: он больше не используется. Не удаляй `github/static-shell/index.html` — это основной интерфейс приложения на GitHub Pages.
-6. Сохрани проект и обнови версию существующего Web App-развёртывания.
+3. Добавь файл `Menu.gs` с содержимым из репозитория. Если старая функция `onOpen()` находилась в другом файле, удали именно старую функцию, сохранив остальные функции, на которые ссылаются пункты меню. В проекте должен остаться только один `onOpen()`.
+4. Добавь HTML-файл `LocalShellBridge` с содержимым `LocalShellBridge.html`.
+5. Добавь HTML-файл `NewDomainNotice` с содержимым `NewDomainNotice.html`.
+6. Удали из проекта Apps Script прежний HTML-файл `index`: он больше не используется. Не удаляй `github/static-shell/index.html` — это основной интерфейс приложения на GitHub Pages.
+7. Сохрани проект и обнови версию существующего Web App-развёртывания.
+
+Меню «ДБВv6 Документы» содержит команду «Сохранить настройки». Она вызывает `publishConfigurationSnapshot()`, поэтому `Menu.gs` и `ConfigurationSnapshot.gs` должны находиться в одном Apps Script-проекте с Web App: так они используют общие `ScriptProperties` и `ScriptCache`. Не переносите только меню в отдельный проект.
 
 Обычное открытие ссылки `/exec` показывает уведомление с переходом на GitHub Pages: `https://vld02.github.io/DBVv6/`. Служебные маршруты `?view=publicConfig` и `?view=localShellBridge` продолжают работать отдельно. Отдельной HTML-страницы интерфейса в Apps Script больше нет.
 

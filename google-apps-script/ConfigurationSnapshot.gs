@@ -21,17 +21,6 @@ const CONFIG_SNAPSHOT_PROPERTY_CHUNK_LENGTH = 1500;
 const CONFIG_SNAPSHOT_MAX_BYTES = 200 * 1024;
 
 /**
- * Добавляет меню публикации конфигурации при открытии таблицы.
- * Эта функция работает в проекте Apps Script, привязанном к Google-таблице.
- */
-function onOpen() {
-  SpreadsheetApp.getUi()
-    .createMenu('Настройки')
-    .addItem('Сохранить настройки', 'publishConfigurationSnapshot')
-    .addToUi();
-}
-
-/**
  * Читает текущий лист «Поля», объединяет его с пока ещё программными правилами
  * и публикует новую конфигурацию. При любой ошибке предыдущая версия остаётся активной.
  */

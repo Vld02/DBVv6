@@ -26,7 +26,7 @@ const DOCUMENT_RULES_DEFAULTS = Object.freeze({
   CLASS_COURSE: Object.freeze({ description: 'Класс от 0 до 11 или римское обозначение от I до VI.', placeholder: '7', regex: '^(?:[0-9]|1[01]|I|II|III|IV|V|VI)$', maxLength: 2 }),
   RU_UPPER_LETTER: Object.freeze({ description: 'Одна заглавная русская буква, включая Ё.', placeholder: 'А', regex: '^[А-ЯЁ]$' }),
   PHONE_RU: Object.freeze({ description: 'Телефон в формате +7 999 123-45-67.', placeholder: '+7 999 123-45-67', regex: '^\\+7\\s\\d{3}\\s\\d{3}-\\d{2}-\\d{2}$' }),
-  EMAIL: Object.freeze({ description: 'Адрес электронной почты с доменной частью.', placeholder: 'name@example.ru', regex: '^[A-Za-z0-9.!#$%&\\'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+$' }),
+  EMAIL: Object.freeze({ description: 'Адрес электронной почты с доменной частью.', placeholder: 'name@example.ru', regex: '^[A-Za-z0-9.!#$%&\'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+$' }),
   CERTIFICATE_RU: Object.freeze({ description: 'Серия и номер свидетельства: IV-АБ № 123456.', placeholder: 'IV-АБ № 123456', regex: '^([VIX]{1,4}-[А-ЯЁ]{1,3}\\s*№\\s*\\d{6})$' }),
   DATE_RU: Object.freeze({ description: 'Дата в формате ДД.ММ.ГГГГ; проверяется существование даты.', placeholder: 'ДД.ММ.ГГГГ', regex: '^\\d{2}\\.\\d{2}\\.\\d{4}$' }),
   SNILS: Object.freeze({ description: 'СНИЛС из 11 цифр; разделители между группами необязательны.', placeholder: '000-000-000-00', regex: '^\\d{3}[-\\s]?\\d{3}[-\\s]?\\d{3}[-\\s]?\\d{2}$' }),

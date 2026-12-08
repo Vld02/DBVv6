@@ -11,6 +11,7 @@ const read = relativePath => fs.readFileSync(path.join(ROOT, relativePath), 'utf
 
 function createConfigurationContext() {
   const sources = [
+    read('google-apps-script/DocumentRules.gs'),
     read('google-apps-script/ConfigDocuments.gs'),
     read('google-apps-script/ConfigFieldsSetup.gs'),
     read('google-apps-script/ConfigurationSnapshot.gs')
@@ -60,7 +61,7 @@ test('all current EDIT_CONFIG.fields survive a full sheet round trip without los
     (function() {
       const fieldNames = Object.keys(EDIT_CONFIG.fields);
       const rows = fieldNames.map(function(name) {
-        return buildFieldsConfigRow_(name, EDIT_CONFIG.fields[name], EDIT_CONFIG.rules);
+        return buildFieldsConfigRow_(name, EDIT_CONFIG.fields[name], DOCUMENT_RULES_DEFAULTS);
       });
       const sheet = {
         getLastColumn: function() { return FIELDS_CONFIG_COLUMNS.length; },
@@ -72,13 +73,26 @@ test('all current EDIT_CONFIG.fields survive a full sheet round trip without los
         }
       };
       const fields = readFieldsConfigSheet_(sheet);
-      validateFieldsConfig_(fields, EDIT_CONFIG.rules);
+      const ruleNames = Object.keys(DOCUMENT_RULES_DEFAULTS);
+      const ruleRows = ruleNames.map(function(name) { return buildRulesConfigRow_(name, DOCUMENT_RULES_DEFAULTS[name]); });
+      const rulesSheet = {
+        getLastColumn: function() { return RULES_CONFIG_COLUMNS.length; },
+        getLastRow: function() { return ruleRows.length + 1; },
+        getRange: function(row) {
+          return row === 1
+            ? { getDisplayValues: function() { return [RULES_CONFIG_COLUMNS.slice()]; } }
+            : { getValues: function() { return ruleRows; } };
+        }
+      };
+      const rules = readRulesConfigSheet_(rulesSheet);
+      validateRulesConfig_(rules);
+      validateFieldsConfig_(fields, rules);
       return JSON.stringify({
         count: fieldNames.length,
         original: EDIT_CONFIG.fields,
         parsed: fields,
-        rules: Object.keys(EDIT_CONFIG.rules),
-        rulesConfig: EDIT_CONFIG.rules
+        rules: Object.keys(rules),
+        rulesConfig: rules
       });
     })()
   `, context);
@@ -110,7 +124,7 @@ test('fields parser ignores empty rows but rejects a row without a field title',
       const valid = buildFieldsConfigRow_(
         'Тестовое поле',
         { editable: true, rule: 'TEXT', required: false, isIdentityField: false },
-        EDIT_CONFIG.rules
+        DOCUMENT_RULES_DEFAULTS
       );
       const sheet = {
         getLastColumn: function() { return headers.length; },
@@ -164,13 +178,13 @@ test('fields parser rejects missing rules and validates the new placeholder/link
       const unknownRule = buildFieldsConfigRow_(
         'Неизвестное правило',
         { editable: true, rule: 'TEXT', required: false, isIdentityField: false },
-        EDIT_CONFIG.rules
+        DOCUMENT_RULES_DEFAULTS
       );
       unknownRule[3] = 'NO_SUCH_RULE';
       let unknownRuleError = '';
       try {
         const fields = readFieldsConfigSheet_(makeSheet([unknownRule]));
-        validateFieldsConfig_(fields, EDIT_CONFIG.rules);
+        validateFieldsConfig_(fields, DOCUMENT_RULES_DEFAULTS);
       } catch (e) { unknownRuleError = e.message; }
 
       const custom = buildFieldsConfigRow_(
@@ -183,7 +197,7 @@ test('fields parser rejects missing rules and validates the new placeholder/link
           placeholder: 'Введите индивидуальное значение',
           link: { url: 'https://example.com/help', label: 'Инструкция' }
         },
-        EDIT_CONFIG.rules
+        DOCUMENT_RULES_DEFAULTS
       );
       const parsed = readFieldsConfigSheet_(makeSheet([custom]));
 
@@ -192,7 +206,7 @@ test('fields parser rejects missing rules and validates the new placeholder/link
         buildFieldsConfigRow_(
           'Поле с aliases',
           { editable: true, rule: 'TEXT', required: false, isIdentityField: false, aliases: ['Старое имя'] },
-          EDIT_CONFIG.rules
+          DOCUMENT_RULES_DEFAULTS
         );
       } catch (e) { removedLegacyPropertyError = e.message; }
 
@@ -207,7 +221,7 @@ test('fields parser rejects missing rules and validates the new placeholder/link
             isIdentityField: false,
             link: { url: 'javascript:alert(1)', label: 'Ссылка' }
           },
-          EDIT_CONFIG.rules
+          DOCUMENT_RULES_DEFAULTS
         );
       } catch (e) { invalidLinkError = e.message; }
 

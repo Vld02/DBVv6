@@ -55,16 +55,17 @@ const DOCUMENT_RULE_HANDLERS = Object.freeze({
 });
 
 /** Вызывает серверную функцию, связанную с кодом правила. */
-function validateDocumentRuleValue_(ruleCode, value, fieldName) {
+function validateDocumentRuleValue_(ruleCode, value, fieldName, ruleConfig) {
   const handler = DOCUMENT_RULE_HANDLERS[ruleCode];
   if (!handler || typeof handler.validate !== 'function') return;
   const normalizedValue = String(value === null || value === undefined ? '' : value).trim();
   if (!normalizedValue && handler.validateEmpty !== true) return;
-  handler.validate(normalizedValue, fieldName);
+  handler.validate(normalizedValue, fieldName, ruleConfig || {});
 }
 
 /** YEAR: диапазон от заданного минимума до текущего года со смещением. */
-function validateEnrollmentYearRule_(value) {
+function validateEnrollmentYearRule_(value, _fieldName, ruleConfig) {
+  if (ruleConfig.regex && !new RegExp(ruleConfig.regex).test(value)) return;
   const validation = getEnrollmentYearValidationConfig_();
   const minimumYear = validation.enrollmentYearMin;
   const maximumYear = new Date().getFullYear() + validation.enrollmentYearOffset;
@@ -75,7 +76,8 @@ function validateEnrollmentYearRule_(value) {
 }
 
 /** DATE_RU: проверяет, что дата существует в календаре. */
-function validateRuDateRule_(value, fieldName) {
+function validateRuDateRule_(value, fieldName, ruleConfig) {
+  if (ruleConfig.regex && !new RegExp(ruleConfig.regex).test(value)) return;
   if (isValidRuDateRuleValue_(value)) return;
   throw new Error('Значение поля "' + fieldName + '" не является корректной календарной датой.');
 }

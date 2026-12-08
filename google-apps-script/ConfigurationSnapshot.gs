@@ -105,7 +105,6 @@ function readFieldsConfigSheet_(sheet) {
 
   const rows = sheet.getRange(2, 1, lastRow - 1, lastColumn).getValues();
   const fields = {};
-  const seenAliases = {};
 
   rows.forEach(function(row, rowOffset) {
     const rowNumber = rowOffset + 2;
@@ -152,6 +151,7 @@ function readFieldsConfigSheet_(sheet) {
       isIdentityField: isIdentityField
     };
 
+    assignOptionalFieldText_(config, 'placeholder', row, headerIndexes, 'Placeholder');
     assignOptionalFieldText_(config, 'displayTitle', row, headerIndexes, 'Название в интерфейсе');
     assignOptionalFieldText_(config, 'description', row, headerIndexes, 'Описание');
     assignOptionalFieldText_(config, 'instruction', row, headerIndexes, 'Инструкция');
@@ -173,35 +173,16 @@ function readFieldsConfigSheet_(sheet) {
       };
     }
 
-    const aliasesText = readFieldConfigText_(row, headerIndexes, 'Прежние заголовки');
-    if (aliasesText) {
-      config.aliases = aliasesText.split(/\r?\n/)
-        .map(function(alias) { return alias.trim(); })
-        .filter(Boolean);
-      if (new Set(config.aliases).size !== config.aliases.length) {
-        throw new Error('У поля «' + fieldName + '» повторяются прежние заголовки.');
-      }
-      config.aliases.forEach(function(alias) {
-        if (alias === fieldName || Object.prototype.hasOwnProperty.call(seenAliases, alias)) {
-          throw new Error('Прежний заголовок «' + alias + '» назначен нескольким полям.');
-        }
-        seenAliases[alias] = fieldName;
-      });
-    }
-
     const fileTemplate = readFieldConfigText_(row, headerIndexes, 'Шаблон имени файла');
-    const fileTemplateUrl = readFieldConfigText_(row, headerIndexes, 'Ссылка на шаблон файла');
-    if (fileTemplate || fileTemplateUrl) {
-      config.file = {};
-      if (fileTemplate) config.file.template = fileTemplate;
-      if (fileTemplateUrl) config.file.templateUrl = fileTemplateUrl;
+    if (fileTemplate) {
+      config.file = { template: fileTemplate };
     }
 
-    const linkUrl = readFieldConfigText_(row, headerIndexes, 'Ссылка рядом с полем');
+    const linkUrl = readFieldConfigText_(row, headerIndexes, 'Ссылка');
     const linkLabel = readFieldConfigText_(row, headerIndexes, 'Текст ссылки');
     if (linkUrl || linkLabel) {
-      if (!/^https?:\/\//i.test(linkUrl) || !linkLabel) {
-        throw new Error('У поля «' + fieldName + '» ссылка и её подпись должны быть заполнены вместе.');
+      if (!/^https:\\/\\//i.test(linkUrl) || !linkLabel) {
+        throw new Error('У поля «' + fieldName + '» ссылка и её подпись должны быть заполнены вместе; ссылка должна начинаться с https://.');
       }
       config.link = { url: linkUrl, label: linkLabel };
     }
@@ -213,12 +194,6 @@ function readFieldsConfigSheet_(sheet) {
   if (Object.keys(fields).length === 0) {
     throw new Error('На листе «Поля» нет заполненных полей.');
   }
-
-  Object.keys(seenAliases).forEach(function(alias) {
-    if (Object.prototype.hasOwnProperty.call(fields, alias)) {
-      throw new Error('Прежний заголовок «' + alias + '» совпадает с текущим названием другого поля.');
-    }
-  });
 
   return fields;
 }
@@ -253,7 +228,6 @@ function validateFieldsConfig_(fields, rules) {
     throw new Error('Не найдена конфигурация правил EDIT_CONFIG.rules.');
   }
 
-  const aliases = {};
   Object.keys(fields).forEach(function(fieldName) {
     const field = fields[fieldName];
     if (!Object.prototype.hasOwnProperty.call(rules, field.rule)) {
@@ -262,12 +236,14 @@ function validateFieldsConfig_(fields, rules) {
     if (field.onSave && field.onSave !== 'UPDATE_SCHOOL_DATE') {
       throw new Error('У поля «' + fieldName + '» указано неподдерживаемое действие «' + field.onSave + '».');
     }
-    (field.aliases || []).forEach(function(alias) {
-      if (Object.prototype.hasOwnProperty.call(aliases, alias)) {
-        throw new Error('Прежний заголовок «' + alias + '» назначен нескольким полям.');
+    if (field.placeholder !== undefined && typeof field.placeholder !== 'string') {
+      throw new Error('Placeholder поля «' + fieldName + '» должен быть текстом.');
+    }
+    if (field.link) {
+      if (!/^https:\\/\\//i.test(field.link.url || '') || !field.link.label) {
+        throw new Error('У поля «' + fieldName + '» некорректно настроена ссылка.');
       }
-      aliases[alias] = fieldName;
-    });
+    }
   });
 }
 

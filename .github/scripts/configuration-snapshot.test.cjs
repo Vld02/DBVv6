@@ -221,12 +221,12 @@ test('the spreadsheet menu is defined once and publishes the active configuratio
   const scriptFiles = fs.readdirSync(scriptDirectory).filter(name => name.endsWith('.gs'));
   const onOpenDefinitions = scriptFiles.reduce((count, name) => {
     const source = fs.readFileSync(path.join(scriptDirectory, name), 'utf8');
-    return count + [...source.matchAll(/function\\s+onOpen\\s*\\(/g)].length;
+    return count + source.split('function onOpen()').length - 1;
   }, 0);
 
   assert.equal(onOpenDefinitions, 1, 'the Apps Script project must define exactly one onOpen handler');
-  assert.match(menu, /createMenu\\('ДБВv6 Документы'\\)/);
-  assert.match(menu, /addItem\\('Сохранить настройки', 'publishConfigurationSnapshot'\\)/);
-  assert.match(menu, /addItem\\('Сбросить фильтры \\(Результат\\)', 'resetFilterFast'\\)/);
-  assert.match(snapshot, /function publishConfigurationSnapshot\\(\\)/);
+  assert.ok(menu.includes("createMenu('ДБВv6 Документы')"));
+  assert.ok(menu.includes(".addItem('Сохранить настройки', 'publishConfigurationSnapshot')"));
+  assert.ok(menu.includes(".addItem('Сбросить фильтры (Результат)', 'resetFilterFast')"));
+  assert.ok(snapshot.includes('function publishConfigurationSnapshot()'));
 });

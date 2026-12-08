@@ -144,7 +144,7 @@ test('fields parser ignores empty rows but rejects a row without a field title',
   assert.match(actual.error, /не заполнен заголовок поля/);
 });
 
-test('fields parser and validator reject missing rules and duplicate aliases', () => {
+test('fields parser rejects missing rules and validates the new placeholder/link columns', () => {
   const context = createConfigurationContext();
   const result = vm.runInContext(`
     (function() {
@@ -173,29 +173,68 @@ test('fields parser and validator reject missing rules and duplicate aliases', (
         validateFieldsConfig_(fields, EDIT_CONFIG.rules);
       } catch (e) { unknownRuleError = e.message; }
 
-      const first = buildFieldsConfigRow_(
-        'Поле 1',
-        { editable: true, rule: 'TEXT', required: false, isIdentityField: false, aliases: ['Старое название'] },
+      const custom = buildFieldsConfigRow_(
+        'Поле с переопределением',
+        {
+          editable: true,
+          rule: 'TEXT',
+          required: false,
+          isIdentityField: false,
+          placeholder: 'Введите индивидуальное значение',
+          link: { url: 'https://example.com/help', label: 'Инструкция' }
+        },
         EDIT_CONFIG.rules
       );
-      const second = buildFieldsConfigRow_(
-        'Поле 2',
-        { editable: true, rule: 'TEXT', required: false, isIdentityField: false, aliases: ['Старое название'] },
-        EDIT_CONFIG.rules
-      );
-      let duplicateAliasError = '';
-      try {
-        const fields = readFieldsConfigSheet_(makeSheet([first, second]));
-        validateFieldsConfig_(fields, EDIT_CONFIG.rules);
-      } catch (e) { duplicateAliasError = e.message; }
+      const parsed = readFieldsConfigSheet_(makeSheet([custom]));
 
-      return JSON.stringify({ unknownRuleError, duplicateAliasError });
+      let aliasPropertyError = '';
+      try {
+        buildFieldsConfigRow_(
+          'Поле с aliases',
+          { editable: true, rule: 'TEXT', required: false, isIdentityField: false, aliases: ['Старое имя'] },
+          EDIT_CONFIG.rules
+        );
+      } catch (e) { aliasPropertyError = e.message; }
+
+      let invalidLinkError = '';
+      try {
+        buildFieldsConfigRow_(
+          'Поле с небезопасной ссылкой',
+          {
+            editable: true,
+            rule: 'TEXT',
+            required: false,
+            isIdentityField: false,
+            link: { url: 'javascript:alert(1)', label: 'Ссылка' }
+          },
+          EDIT_CONFIG.rules
+        );
+      } catch (e) { invalidLinkError = e.message; }
+
+      return JSON.stringify({
+        unknownRuleError,
+        parsed,
+        aliasPropertyError,
+        invalidLinkError,
+        columns: FIELDS_CONFIG_COLUMNS
+      });
     })()
   `, context);
 
   const actual = JSON.parse(result);
   assert.match(actual.unknownRuleError, /отсутствующее правило/);
-  assert.match(actual.duplicateAliasError, /назначен нескольким полям/);
+  assert.equal(actual.parsed['Поле с переопределением'].placeholder, 'Введите индивидуальное значение');
+  assert.deepEqual(actual.parsed['Поле с переопределением'].link, {
+    url: 'https://example.com/help',
+    label: 'Инструкция'
+  });
+  assert.match(actual.aliasPropertyError, /неподдерживаемые свойства/);
+  assert.match(actual.invalidLinkError, /https/);
+  assert.ok(actual.columns.includes('Placeholder'));
+  assert.ok(actual.columns.includes('Ссылка'));
+  assert.ok(!actual.columns.includes('Прежние заголовки'));
+  assert.ok(!actual.columns.includes('Ссылка на шаблон файла'));
+  assert.equal(actual.columns.length, 17);
 });
 
 test('production server reads edit fields from the published snapshot, not directly from EDIT_CONFIG', () => {

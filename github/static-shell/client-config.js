@@ -3,7 +3,7 @@
  * Это безопасный офлайн-снимок настроек, которые сервер также отдаёт через buildPublicClientConfig_().
  * Персональные данные, закрытые идентификаторы таблиц/папок и секреты здесь не хранятся.
  * При изменении публичной клиентской конфигурации в Config.gs / ConfigTraining.gs /
- * ConfigDocuments.gs / TechnicalConfig.gs обновляйте этот снимок.
+ * DocumentRules.gs / TechnicalConfig.gs обновляйте этот снимок.
  */
 window.DBV6_STATIC_CONFIG = {
   version: 1,
@@ -69,10 +69,6 @@ window.DBV6_STATIC_CONFIG = {
       attendanceIframeTitle: 'Таблица посещаемости'
     },
     noGroupLabel: 'Без группы',
-    validation: {
-      enrollmentYearMin: 1950,
-      enrollmentYearOffset: 1
-    },
     responsive: {
       pageMaxWidth: 1088,
       compactModeWidth: 1080,

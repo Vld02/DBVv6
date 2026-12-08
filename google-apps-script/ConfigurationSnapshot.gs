@@ -318,7 +318,12 @@ function validateFieldsConfig_(fields, rules) {
  */
 function getActiveEditConfig_() {
   const cache = CacheService.getScriptCache();
-  const cached = cache.get(CONFIG_SNAPSHOT_CACHE_KEY);
+  let cached = null;
+  try {
+    cached = cache.get(CONFIG_SNAPSHOT_CACHE_KEY);
+  } catch (cacheError) {
+    Logger.log('CacheService недоступен; читаю постоянную конфигурацию: ' + cacheError.message);
+  }
   if (cached) {
     try {
       return parseConfigurationSnapshot_(cached, 'ScriptCache').editConfig;
@@ -333,7 +338,12 @@ function getActiveEditConfig_() {
   try {
     // Повторная проверка нужна: другой запрос мог восстановить кэш,
     // пока этот запрос ожидал блокировку.
-    const cachedAfterLock = cache.get(CONFIG_SNAPSHOT_CACHE_KEY);
+    let cachedAfterLock = null;
+    try {
+      cachedAfterLock = cache.get(CONFIG_SNAPSHOT_CACHE_KEY);
+    } catch (cacheError) {
+      Logger.log('CacheService недоступен после блокировки; читаю ScriptProperties: ' + cacheError.message);
+    }
     if (cachedAfterLock) {
       try {
         return parseConfigurationSnapshot_(cachedAfterLock, 'ScriptCache').editConfig;

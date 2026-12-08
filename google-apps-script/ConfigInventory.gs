@@ -81,7 +81,6 @@ function exportConfigurationInventoryToSheet() {
 
   sheet.getRange(1, 1, output.length, 5).setValues(output);
   sheet.setFrozenRows(6);
-  sheet.getRange(1, 1, 1, 5).merge();
   sheet.getRange(1, 1, 1, 5)
     .setFontWeight('bold')
     .setFontSize(14)

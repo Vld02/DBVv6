@@ -18,8 +18,8 @@ const CONFIG_SNAPSHOT_PROPERTY_CHUNK_LENGTH = 1500;
 const CONFIG_SNAPSHOT_MAX_BYTES = 200 * 1024;
 
 /**
- * Читает текущий лист «Поля», объединяет его с пока ещё программными правилами
- * и публикует новую конфигурацию. При любой ошибке предыдущая версия остаётся активной.
+ * Читает листы «Поля» и «Правила», проверяет их связь и публикует
+ * единый снимок конфигурации. При любой ошибке предыдущая версия остаётся активной.
  */
 function publishConfigurationSnapshot() {
   const startedAt = Date.now();
@@ -60,12 +60,14 @@ function publishConfigurationSnapshot() {
 
   storeConfigurationSnapshot_(serialized);
   spreadsheet.toast(
-    'Настройки опубликованы. Полей: ' + Object.keys(fields).length + '.',
+    'Настройки опубликованы. Полей: ' + Object.keys(fields).length +
+    ', правил: ' + Object.keys(rules).length + '.',
     'ДБВv6',
     8
   );
   Logger.log(
     'Опубликована конфигурация. Полей: ' + Object.keys(fields).length +
+    ', правил: ' + Object.keys(rules).length +
     ', размер: ' + byteLength + ' байт, время подготовки: ' + (Date.now() - startedAt) + ' мс.'
   );
 }

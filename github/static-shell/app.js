@@ -215,10 +215,12 @@
     // здесь — ошибка порядка выполнения, а не повод подменять FILE на TEXT.
     if (!editConfig) throw new Error('Конфигурация редактирования ещё не загружена.');
 
+    const legacyHeaderMap = {
+      'ID номер МГФСО (С)': 'ИАС «Спорт» ID (С)'
+    };
+    const canonicalHeader = legacyHeaderMap[headerTitle] || headerTitle;
     const fieldConfig = editConfig.fields[headerTitle] ||
-      Object.values(editConfig.fields).find(config =>
-        Array.isArray(config.aliases) && config.aliases.includes(headerTitle)
-      ) ||
+      editConfig.fields[canonicalHeader] ||
       { editable: false, rule: 'TEXT', required: false, isIdentityField: false };
     const editRule = editConfig.rules[fieldConfig.rule] || editConfig.rules.TEXT || { regex: '^.*$', special: '', placeholder: '' };
     return { ...editRule, ...fieldConfig, ruleKey: fieldConfig.rule };
@@ -2070,22 +2072,16 @@
   function renderDocumentTemplateLink(headerTitle, fieldConfig) {
     const config = fieldConfig || getFieldEditRule(headerTitle);
     const fieldLink = config && config.link;
-    if (fieldLink && typeof fieldLink === 'object') {
-      const fieldUrl = typeof fieldLink.url === 'string' ? fieldLink.url.trim() : '';
-      const fieldLabel = typeof fieldLink.label === 'string' ? fieldLink.label.trim() : 'Открыть ссылку';
-      // Внешние ссылки этой конфигурации намеренно ограничены доменом sportregister.ru.
-      if (/^https:\/\/(?:www\.)?sportregister\.ru(?:\/|$)/i.test(fieldUrl)) {
-        return ` <a class="document-template-link" data-document-column="${escapeHtmlAttr(headerTitle)}" data-link-label="${escapeHtmlAttr(fieldLabel)}" href="${escapeHtmlAttr(fieldUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtmlAttr(fieldLabel)}">${escapeHtml(fieldLabel)} ↗</a>`;
-      }
-    }
+    if (!fieldLink || typeof fieldLink !== 'object') return '';
 
-    const fileConfig = config && config.file;
-    const templateUrl = fileConfig && typeof fileConfig.templateUrl === 'string'
-      ? fileConfig.templateUrl.trim()
-      : '';
-    if (!/^https:\/\/disk\.yandex\.ru\/i\/[A-Za-z0-9_-]+\/?$/.test(templateUrl)) return '';
+    const fieldUrl = typeof fieldLink.url === 'string' ? fieldLink.url.trim() : '';
+    if (!/^https:\\/\\/[^\\s]+$/i.test(fieldUrl)) return '';
 
-    return ` <a class="document-template-link" data-document-column="${escapeHtmlAttr(headerTitle)}" data-link-label="Открыть шаблон документа" href="${escapeHtmlAttr(templateUrl)}" target="_blank" rel="noopener noreferrer" title="Открыть шаблон документа">Шаблон ↗</a>`;
+    const fieldLabel = typeof fieldLink.label === 'string' && fieldLink.label.trim()
+      ? fieldLink.label.trim()
+      : 'Открыть ссылку';
+
+    return ` <a class="document-template-link" data-document-column="${escapeHtmlAttr(headerTitle)}" data-link-label="${escapeHtmlAttr(fieldLabel)}" href="${escapeHtmlAttr(fieldUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtmlAttr(fieldLabel)}">${escapeHtml(fieldLabel)} ↗</a>`;
   }
 
   async function showDocsResult(response, expectedSessionToken, authRequestStartedAt = null, responseReceivedAt = null) {

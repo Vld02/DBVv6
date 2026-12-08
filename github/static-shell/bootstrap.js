@@ -237,9 +237,12 @@
     if (applicationScriptPromise) return applicationScriptPromise;
 
     applicationScriptPromise = loadScript(
+      './edit-rules.js',
+      'Не удалось загрузить обработчики правил документов.'
+    ).then(() => loadScript(
       './app.js',
       'Не удалось загрузить клиентский код приложения.'
-    ).catch(error => {
+    )).catch(error => {
       applicationScriptPromise = null;
       throw error;
     });

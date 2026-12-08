@@ -320,9 +320,12 @@ function getActiveEditConfig_() {
   const cache = CacheService.getScriptCache();
   const cached = cache.get(CONFIG_SNAPSHOT_CACHE_KEY);
   if (cached) {
-    const cachedSnapshot = parseConfigurationSnapshot_(cached, 'ScriptCache');
-    if (cachedSnapshot) return cachedSnapshot.editConfig;
-    cache.remove(CONFIG_SNAPSHOT_CACHE_KEY);
+    try {
+      return parseConfigurationSnapshot_(cached, 'ScriptCache').editConfig;
+    } catch (error) {
+      Logger.log('Кэш конфигурации повреждён; восстанавливаю из постоянного хранилища: ' + error.message);
+      cache.remove(CONFIG_SNAPSHOT_CACHE_KEY);
+    }
   }
 
   const lock = LockService.getScriptLock();
@@ -332,9 +335,12 @@ function getActiveEditConfig_() {
     // пока этот запрос ожидал блокировку.
     const cachedAfterLock = cache.get(CONFIG_SNAPSHOT_CACHE_KEY);
     if (cachedAfterLock) {
-      const cachedSnapshot = parseConfigurationSnapshot_(cachedAfterLock, 'ScriptCache');
-      if (cachedSnapshot) return cachedSnapshot.editConfig;
-      cache.remove(CONFIG_SNAPSHOT_CACHE_KEY);
+      try {
+        return parseConfigurationSnapshot_(cachedAfterLock, 'ScriptCache').editConfig;
+      } catch (error) {
+        Logger.log('Кэш конфигурации повреждён после блокировки; восстанавливаю из постоянного хранилища: ' + error.message);
+        cache.remove(CONFIG_SNAPSHOT_CACHE_KEY);
+      }
     }
 
     const properties = PropertiesService.getScriptProperties();
@@ -408,6 +414,7 @@ function storeConfigurationSnapshot_(serialized) {
     chunks.push(serialized.slice(offset, offset + CONFIG_SNAPSHOT_PROPERTY_CHUNK_LENGTH));
   }
 
+  let activated = false;
   try {
     const values = {};
     values[prefix + 'count'] = String(chunks.length);
@@ -423,10 +430,18 @@ function storeConfigurationSnapshot_(serialized) {
 
     // Переключение выполняется последним: до него опубликованной остаётся старая версия.
     properties.setProperty(CONFIG_SNAPSHOT_ACTIVE_PROPERTY, snapshotId);
-    cache.remove(CONFIG_SNAPSHOT_CACHE_KEY);
-    cache.put(CONFIG_SNAPSHOT_CACHE_KEY, serialized, CONFIG_SNAPSHOT_CACHE_TTL_SECONDS);
+    activated = true;
 
-    // Удаляем только старые версии снимка после успешного переключения.
+    // Кэш ускоряет чтение, но его недоступность не отменяет успешную
+    // постоянную публикацию. При промахе данные будут восстановлены из Properties.
+    cache.remove(CONFIG_SNAPSHOT_CACHE_KEY);
+    try {
+      cache.put(CONFIG_SNAPSHOT_CACHE_KEY, serialized, CONFIG_SNAPSHOT_CACHE_TTL_SECONDS);
+    } catch (cacheError) {
+      Logger.log('Не удалось заполнить кэш конфигурации; будет использоваться PropertiesService: ' + cacheError.message);
+    }
+
+    // Старые части удаляем только после переключения активного указателя.
     const allProperties = properties.getProperties();
     Object.keys(allProperties).forEach(function(key) {
       if (key.indexOf(CONFIG_SNAPSHOT_PROPERTY_PREFIX) === 0 &&
@@ -435,11 +450,14 @@ function storeConfigurationSnapshot_(serialized) {
       }
     });
   } catch (error) {
-    // Незавершённые новые части не должны оставаться в хранилище.
-    const allProperties = properties.getProperties();
-    Object.keys(allProperties).forEach(function(key) {
-      if (key.indexOf(prefix) === 0) properties.deleteProperty(key);
-    });
+    // Если активный указатель ещё не переключён, удаляем незавершённые части.
+    // После переключения новый снимок уже является рабочей версией и удалять его нельзя.
+    if (!activated) {
+      const allProperties = properties.getProperties();
+      Object.keys(allProperties).forEach(function(key) {
+        if (key.indexOf(prefix) === 0) properties.deleteProperty(key);
+      });
+    }
     throw error;
   } finally {
     lock.releaseLock();

@@ -186,7 +186,6 @@ const EDIT_CONFIG = Object.freeze({
       rule: 'MGFSO_ID',
       required: false,
       isIdentityField: false,
-      aliases: Object.freeze(['ID номер МГФСО (С)']),
       displayTitle: 'ИАС «Спорт» ID',
       description: 'ID спортсмена в электронной зачетной книжки спортсмена',
       instruction: "Пример заполнения: 1234567",
@@ -220,10 +219,10 @@ const EDIT_CONFIG = Object.freeze({
     'РУСАДА: Скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан документа РУСАДА.', file: Object.freeze({ template: 'РУСАДА - {Фамилия Имя Отчество (С)}' }) },
 
     // Прочие документы и фото
-    'ЛКО (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан личной карточки обучающегося.', file: Object.freeze({ template: 'ЛКО - {Фамилия Имя Отчество (С)}', templateUrl: 'https://disk.yandex.ru/i/OyMC_fyXzb8d6Q' }) },
-    'ЗнЗвСШ (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите заявление на зачисление в спортивную школу.', file: Object.freeze({ template: 'ЗнЗвСШ - {Фамилия Имя Отчество (С)}', templateUrl: 'https://disk.yandex.ru/i/0H75ijwxwDvXbQ' }) },
-    'СнОПД (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан Согласия на обработку персональных данных', file: Object.freeze({ template: 'СнОПД - {Фамилия Имя Отчество (С)}', templateUrl: 'https://disk.yandex.ru/i/vJwmv6RohxZt3Q' }) },
-    'СнФиВ (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан Согласия на фото и видеосъемку', file: Object.freeze({ template: 'СнФиВ - {Фамилия Имя Отчество (С)}', templateUrl: 'https://disk.yandex.ru/i/8Z3eDlC8YjFCIg' }) },
+    'ЛКО (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан личной карточки обучающегося.', file: Object.freeze({ template: 'ЛКО - {Фамилия Имя Отчество (С)}' }), link: Object.freeze({ url: 'https://disk.yandex.ru/i/OyMC_fyXzb8d6Q', label: 'Шаблон' }) },
+    'ЗнЗвСШ (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите заявление на зачисление в спортивную школу.', file: Object.freeze({ template: 'ЗнЗвСШ - {Фамилия Имя Отчество (С)}' }), link: Object.freeze({ url: 'https://disk.yandex.ru/i/0H75ijwxwDvXbQ', label: 'Шаблон' }) },
+    'СнОПД (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан Согласия на обработку персональных данных', file: Object.freeze({ template: 'СнОПД - {Фамилия Имя Отчество (С)}' }), link: Object.freeze({ url: 'https://disk.yandex.ru/i/vJwmv6RohxZt3Q', label: 'Шаблон' }) },
+    'СнФиВ (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан Согласия на фото и видеосъемку', file: Object.freeze({ template: 'СнФиВ - {Фамилия Имя Отчество (С)}' }), link: Object.freeze({ url: 'https://disk.yandex.ru/i/8Z3eDlC8YjFCIg', label: 'Шаблон' }) },
     'Фото (С)': {
       editable: true,
       rule: 'FILE',

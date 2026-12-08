@@ -1350,8 +1350,9 @@ function loadAthleteDirectoryForClient(accessToken, login, password, snils) {
 }
 
 /**
- * Возвращает конфигурацию поля по заголовку листа «Результат».
- * Для одного старого заголовка временно используется явная карта миграции.
+ * Возвращает конфигурацию поля по точному заголовку листа «Результат».
+ * Совместимость с прежними заголовками не используется: заголовок должен
+ * совпадать с ключом поля в активной конфигурации.
  * @param {string} columnName
  * @returns {Object|null}
  */
@@ -1360,9 +1361,8 @@ function getDocumentFieldConfig_(columnName, editConfig = null) {
   const activeConfig = editConfig || getActiveEditConfig_();
   if (!name) return null;
 
-  const canonicalName = LEGACY_DOCUMENT_FIELD_HEADER_MAP[name] || name;
-  return Object.prototype.hasOwnProperty.call(activeConfig.fields, canonicalName)
-    ? activeConfig.fields[canonicalName]
+  return Object.prototype.hasOwnProperty.call(activeConfig.fields, name)
+    ? activeConfig.fields[name]
     : null;
 }
 

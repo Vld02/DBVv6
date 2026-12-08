@@ -275,7 +275,32 @@ test('rules sheet uses the five approved columns and supports reordered columns'
   assert.equal(actual.CLASS_COURSE.maxLength, 2);
   assert.equal(actual.YEAR.maxLength, undefined);
   assert.equal(actual.YEAR.placeholder, '2024');
-  assert.equal(actual.YEAR.regex, '^\\d{4}
+  assert.equal(actual.YEAR.regex, '^\\d{4}$');
+  assert.ok(!JSON.stringify(actual).includes('maxOffset'));
+  assert.ok(!JSON.stringify(actual).includes('"special"'));
+});
+
+test('rules parser rejects invalid regex, duplicate codes and missing registered rules', () => {
+  const context = createConfigurationContext();
+  const headers = Array.from(context.RULES_CONFIG_COLUMNS);
+  const names = Object.keys(context.DOCUMENT_RULES_DEFAULTS);
+  const rows = names.map(name => Array.from(context.buildRulesConfigRow_(name, context.DOCUMENT_RULES_DEFAULTS[name])));
+  const makeSheet = values => ({
+    getLastColumn: () => headers.length,
+    getLastRow: () => values.length + 1,
+    getRange(row) {
+      return row === 1 ? { getDisplayValues: () => [headers] } : { getValues: () => values };
+    }
+  });
+  const invalidRegexRows = rows.map(row => row.slice());
+  invalidRegexRows[0][3] = '[';
+  assert.throws(() => context.readRulesConfigSheet_(makeSheet(invalidRegexRows)), /некорректное регулярное выражение/);
+  const duplicateRows = rows.concat([rows[0].slice()]);
+  assert.throws(() => context.readRulesConfigSheet_(makeSheet(duplicateRows)), /указан повторно/);
+  assert.throws(() => context.validateRulesConfig_(context.readRulesConfigSheet_(makeSheet(rows.slice(1)))), /неполный/);
+});
+
+test('production server reads edit fields and rules from the published snapshot', () => {
   const source = read('google-apps-script/Code.gs');
   const snapshot = read('google-apps-script/ConfigurationSnapshot.gs');
   const fieldsSetup = read('google-apps-script/ConfigFieldsSetup.gs');
@@ -286,34 +311,32 @@ test('rules sheet uses the five approved columns and supports reordered columns'
   const bootstrap = read('github/static-shell/bootstrap.js');
   const serviceWorker = read('github/static-shell/sw.js');
 
-  assert.doesNotMatch(source, /EDIT_CONFIG\.(fields|rules)/);
-  assert.doesNotMatch(documentsConfig, /rules\s*:\s*Object\.freeze/);
-  assert.doesNotMatch(documentRules, /special\s*:|maxOffset\s*:|min\s*:/);
-  assert.match(documentRules, /DOCUMENT_RULE_HANDLERS[\s\S]*?YEAR[\s\S]*?validateEnrollmentYearRule_/);
+  assert.doesNotMatch(source, /EDIT_CONFIG\\.(fields|rules)/);
+  assert.doesNotMatch(documentsConfig, /rules\\s*:\\s*Object\\.freeze/);
+  assert.doesNotMatch(documentRules, /special\\s*:|maxOffset\\s*:|min\\s*:/);
+  assert.match(documentRules, /DOCUMENT_RULE_HANDLERS[\\s\\S]*?YEAR[\\s\\S]*?validateEnrollmentYearRule_/);
   assert.match(documentRules, /validateDocumentRuleValue_/);
   assert.match(clientRules, /CLIENT_RULE_HANDLERS/);
-  assert.doesNotMatch(clientRules, /special\s*:/);
-  assert.doesNotMatch(app, /\.special\b/);
-  assert.match(bootstrap, /\.\/edit-rules\.js[\s\S]*?\.\/app\.js/);
+  assert.doesNotMatch(clientRules, /special\\s*:/);
+  assert.doesNotMatch(app, /\\.special\\b/);
+  assert.match(bootstrap, /\\.\\/edit-rules\\.js[\\s\\S]*?\\.\\/app\\.js/);
   assert.ok(serviceWorker.includes("'./edit-rules.js'"));
-  assert.match(source, /function getEditConfig\(\)\s*\{\s*return getActiveEditConfig_\(\);/);
-  assert.match(fieldsSetup, /function createFieldsSheetFromCurrentConfig\(\)/);
-  assert.doesNotMatch(fieldsSetup, /function migrateFieldsConfigSheetToCurrentLayout\(\)/);
+  assert.match(source, /function getEditConfig\\(\\)\\s*\\{\\s*return getActiveEditConfig_\\(\\);/);
+  assert.match(fieldsSetup, /function createFieldsSheetFromCurrentConfig\\(\\)/);
+  assert.match(fieldsSetup, /function createRulesSheetFromCurrentConfig\\(\\)/);
+  assert.doesNotMatch(fieldsSetup, /function migrateFieldsConfigSheetToCurrentLayout\\(\\)/);
   assert.doesNotMatch(documentsConfig, /LEGACY_DOCUMENT_FIELD_HEADER_MAP|aliases/);
-  assert.doesNotMatch(source, /LEGACY_DOCUMENT_FIELD_HEADER_MAP|fieldConfig\.aliases/);
-  assert.doesNotMatch(source, /migrateSportRegisterDocumentColumns|ID номер МГФСО \(С\)/);
-  assert.match(source, /function validateEditableFieldValue_\([\s\S]*?const editConfig = getActiveEditConfig_\(\);/);
-  assert.match(source, /function prepareRowForClient\([\s\S]*?const editConfig = getActiveEditConfig_\(\);/);
-  assert.match(snapshot, /getSheetByName\(FIELDS_CONFIG_SHEET_NAME\)/);
-  assert.match(snapshot, /getSheetByName\(RULES_CONFIG_SHEET_NAME\)/);
-  assert.match(fieldsSetup, /function createRulesSheetFromCurrentConfig\(\)/);
-  assert.match(snapshot, /PropertiesService\.getScriptProperties\(\)/);
-  assert.match(snapshot, /CacheService\.getScriptCache\(\)/);
-  assert.match(snapshot, /properties\.setProperty\(CONFIG_SNAPSHOT_ACTIVE_PROPERTY, snapshotId\)/);
-  assert.doesNotMatch(snapshot, /function onOpen\(\)/, 'the existing spreadsheet menu must remain the only onOpen handler');
+  assert.doesNotMatch(source, /LEGACY_DOCUMENT_FIELD_HEADER_MAP|fieldConfig\\.aliases/);
+  assert.doesNotMatch(source, /migrateSportRegisterDocumentColumns|ID номер МГФСО \\(С\\)/);
+  assert.match(source, /function validateEditableFieldValue_\\([\\s\\S]*?const editConfig = getActiveEditConfig_\\(\\);/);
+  assert.match(source, /function prepareRowForClient\\([\\s\\S]*?const editConfig = getActiveEditConfig_\\(\\);/);
+  assert.match(snapshot, /getSheetByName\\(FIELDS_CONFIG_SHEET_NAME\\)/);
+  assert.match(snapshot, /getSheetByName\\(RULES_CONFIG_SHEET_NAME\\)/);
+  assert.match(snapshot, /PropertiesService\\.getScriptProperties\\(\\)/);
+  assert.match(snapshot, /CacheService\\.getScriptCache\\(\\)/);
+  assert.match(snapshot, /properties\\.setProperty\\(CONFIG_SNAPSHOT_ACTIVE_PROPERTY, snapshotId\\)/);
+  assert.doesNotMatch(snapshot, /function onOpen\\(\\)/, 'the existing spreadsheet menu must remain the only onOpen handler');
 });
-
-
 test('the spreadsheet menu is defined once and publishes the active configuration', () => {
   const menu = read('google-apps-script/Menu.gs');
   const snapshot = read('google-apps-script/ConfigurationSnapshot.gs');

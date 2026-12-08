@@ -77,7 +77,8 @@ test('all current EDIT_CONFIG.fields survive a full sheet round trip without los
         count: fieldNames.length,
         original: EDIT_CONFIG.fields,
         parsed: fields,
-        rules: Object.keys(EDIT_CONFIG.rules)
+        rules: Object.keys(EDIT_CONFIG.rules),
+        rulesConfig: EDIT_CONFIG.rules
       });
     })()
   `, context);
@@ -87,6 +88,15 @@ test('all current EDIT_CONFIG.fields survive a full sheet round trip without los
   assert.deepEqual(actual.parsed, actual.original);
   assert.ok(actual.rules.includes('FILE'));
   assert.ok(actual.rules.includes('SUGGEST_TEXT'));
+
+  const snapshotBytes = Buffer.byteLength(JSON.stringify({
+    formatVersion: 1,
+    editConfig: { fields: actual.parsed, rules: actual.rulesConfig }
+  }), 'utf8');
+  assert.ok(snapshotBytes < 100 * 1024,
+    'the current snapshot must fit in one CacheService value');
+  assert.ok(snapshotBytes < 200 * 1024,
+    'the current snapshot must fit in the planned ScriptProperties capacity');
 });
 
 test('fields parser ignores empty rows but rejects a row without a field title', () => {

@@ -20,7 +20,7 @@ function onOpen() {
     .addSeparator()
     .addItem('Удалить все примечания (Результат)', 'clearNotesWithPassword')
     .addSeparator()
-    .addItem('Сохранить настройки', 'publishConfigurationSnapshot')
+    .addItem('Сохранить конфигурации', 'publishConfigurationSnapshot')
     .addToUi();
 }
 

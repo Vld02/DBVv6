@@ -21,45 +21,20 @@ const CONFIG_SNAPSHOT_PROPERTY_CHUNK_LENGTH = 1500;
 const CONFIG_SNAPSHOT_MAX_BYTES = 200 * 1024;
 
 /**
- * Устанавливает меню «Настройки» в той же Google-таблице.
- * Запустить вручную один раз после добавления файла в Apps Script.
- * Для автономного проекта создаётся installable onOpen trigger.
+ * Добавляет меню публикации конфигурации при открытии таблицы.
+ * Эта функция работает в проекте Apps Script, привязанном к Google-таблице.
  */
-function installConfigurationMenuTrigger() {
-  const spreadsheet = getSpreadsheet();
-  const spreadsheetId = spreadsheet.getId();
-  const handlerName = 'addConfigurationMenu_';
-  const exists = ScriptApp.getProjectTriggers().some(function(trigger) {
-    if (trigger.getHandlerFunction() !== handlerName ||
-        trigger.getEventType() !== ScriptApp.EventType.ON_OPEN) {
-      return false;
-    }
-    return typeof trigger.getTriggerSourceId !== 'function' ||
-      trigger.getTriggerSourceId() === spreadsheetId;
-  });
-
-  if (!exists) {
-    ScriptApp.newTrigger(handlerName)
-      .forSpreadsheet(spreadsheet)
-      .onOpen()
-      .create();
-  }
-
-  spreadsheet.toast(
-    exists ? 'Меню «Настройки» уже подключено.' : 'Меню «Настройки» подключено. Обнови таблицу.',
-    'ДБВv6',
-    8
-  );
-}
-
-/** Обработчик установленного триггера открытия таблицы. */
-function addConfigurationMenu_() {
+function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('Настройки')
     .addItem('Сохранить настройки', 'publishConfigurationSnapshot')
     .addToUi();
 }
 
+/**
+ * Читает текущий лист «Поля», объединяет его с пока ещё программными правилами
+ * и публикует новую конфигурацию. При любой ошибке предыдущая версия остаётся активной.
+ */
 /**
  * Читает текущий лист «Поля», объединяет его с пока ещё программными правилами
  * и публикует новую конфигурацию. При любой ошибке предыдущая версия остаётся активной.

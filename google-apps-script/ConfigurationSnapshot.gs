@@ -240,7 +240,7 @@ function validateFieldsConfig_(fields, rules) {
       throw new Error('Placeholder поля «' + fieldName + '» должен быть текстом.');
     }
     if (field.link) {
-      if (!/^https:\\/\\//i.test(field.link.url || '') || !field.link.label) {
+      if (!/^https:\/\//i.test(field.link.url || '') || !field.link.label) {
         throw new Error('У поля «' + fieldName + '» некорректно настроена ссылка.');
       }
     }

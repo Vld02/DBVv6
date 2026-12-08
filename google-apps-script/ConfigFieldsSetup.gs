@@ -24,6 +24,7 @@ const FIELDS_CONFIG_COLUMNS = Object.freeze([
   'Редактирование',
   'Обязательное',
   'Правило',
+  'Placeholder',
   'Поле идентификации',
   'Название в интерфейсе',
   'Описание',
@@ -32,10 +33,8 @@ const FIELDS_CONFIG_COLUMNS = Object.freeze([
   'Лист-источник подсказок',
   'Столбец подсказок',
   'Первая строка подсказок',
-  'Прежние заголовки',
   'Шаблон имени файла',
-  'Ссылка на шаблон файла',
-  'Ссылка рядом с полем',
+  'Ссылка',
   'Текст ссылки',
   'Действие после сохранения'
 ]);
@@ -45,11 +44,11 @@ const FIELDS_CONFIG_ALLOWED_PROPERTIES = Object.freeze([
   'rule',
   'required',
   'isIdentityField',
+  'placeholder',
   'description',
   'instruction',
   'image',
   'suggestions',
-  'aliases',
   'displayTitle',
   'file',
   'link',
@@ -161,23 +160,28 @@ function buildFieldsConfigRow_(fieldName, fieldConfig, rules) {
   if (fieldConfig.isIdentityField !== undefined && typeof fieldConfig.isIdentityField !== 'boolean') {
     throw new Error('Свойство isIdentityField у поля «' + fieldName + '» должно быть логическим.');
   }
+  if (fieldConfig.placeholder !== undefined && typeof fieldConfig.placeholder !== 'string') {
+    throw new Error('Свойство placeholder у поля «' + fieldName + '» должно быть строкой.');
+  }
 
   const suggestions = fieldConfig.suggestions || {};
   const file = fieldConfig.file || {};
   const link = fieldConfig.link || {};
 
   validateNestedFieldObject_(fieldName, 'suggestions', suggestions, ['sourceSheet', 'sourceHeader', 'startRow']);
-  validateNestedFieldObject_(fieldName, 'file', file, ['template', 'templateUrl']);
+  validateNestedFieldObject_(fieldName, 'file', file, ['template']);
   validateNestedFieldObject_(fieldName, 'link', link, ['url', 'label']);
 
-  if (fieldConfig.aliases !== undefined &&
-      (!Array.isArray(fieldConfig.aliases) ||
-       fieldConfig.aliases.some(function(alias) { return typeof alias !== 'string'; }))) {
-    throw new Error('Свойство aliases у поля «' + fieldName + '» должно быть массивом строк.');
-  }
   if (suggestions.startRow !== undefined &&
       (!Number.isInteger(suggestions.startRow) || suggestions.startRow < 1)) {
     throw new Error('suggestions.startRow у поля «' + fieldName + '» должно быть целым числом от 1.');
+  }
+
+  if (link.url !== undefined && link.url !== '' && !/^https:\\/\\//i.test(String(link.url))) {
+    throw new Error('Ссылка у поля «' + fieldName + '» должна начинаться с https://.');
+  }
+  if (!link.url && link.label) {
+    throw new Error('У поля «' + fieldName + '» заполнен текст ссылки, но отсутствует URL.');
   }
 
   return [
@@ -185,6 +189,7 @@ function buildFieldsConfigRow_(fieldName, fieldConfig, rules) {
     editableLabel,
     fieldConfig.required === true,
     fieldConfig.rule,
+    fieldConfig.placeholder || '',
     fieldConfig.isIdentityField === true,
     fieldConfig.displayTitle || '',
     fieldConfig.description || '',
@@ -193,9 +198,7 @@ function buildFieldsConfigRow_(fieldName, fieldConfig, rules) {
     suggestions.sourceSheet || '',
     suggestions.sourceHeader || '',
     suggestions.startRow === undefined ? '' : suggestions.startRow,
-    (fieldConfig.aliases || []).join('\n'),
     file.template || '',
-    file.templateUrl || '',
     link.url || '',
     link.label || '',
     fieldConfig.onSave || ''
@@ -240,16 +243,12 @@ function formatFieldsConfigSheet_(sheet, fieldCount, ruleNames) {
   data.setVerticalAlignment('top');
   data.setWrap(true);
 
-  // Текстовые столбцы принудительно форматируются как текст, чтобы URL,
-  // шаблоны и значения, начинающиеся со знаков, не интерпретировались как формулы.
-  [
-    1, 2, 4, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18
-  ].forEach(function(column) {
+  // Текстовые столбцы форматируются как текст, чтобы URL, шаблоны и regex
+  // не интерпретировались Google Sheets как формулы или числа.
+  [1, 2, 4, 5, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17].forEach(function(column) {
     sheet.getRange(2, column, fieldCount, 1).setNumberFormat('@');
   });
 
-  // Человекочитаемый список преобразуется обратно в true / false / 'admin'
-  // при последующем создании конфигурационного снимка.
   const editableValidation = SpreadsheetApp.newDataValidation()
     .requireValueInList(['Да', 'Нет', 'Только администратор'], true)
     .setAllowInvalid(false)
@@ -257,37 +256,35 @@ function formatFieldsConfigSheet_(sheet, fieldCount, ruleNames) {
     .build();
   sheet.getRange(2, 2, fieldCount, 1).setDataValidation(editableValidation);
 
-  // Значения true/false сохраняются как обычные флажки Google Sheets.
   const checkboxValidation = SpreadsheetApp.newDataValidation()
     .requireCheckbox()
     .build();
   sheet.getRange(2, 3, fieldCount, 1).setDataValidation(checkboxValidation);
-  sheet.getRange(2, 5, fieldCount, 1).setDataValidation(checkboxValidation);
+  sheet.getRange(2, 6, fieldCount, 1).setDataValidation(checkboxValidation);
 
-  // Пока лист «Правила» не создан, список допустимых ключей строится из
-  // действующего кода. При подключении листа «Правила» источник списка заменим.
   const ruleValidation = SpreadsheetApp.newDataValidation()
     .requireValueInList(ruleNames, true)
     .setAllowInvalid(false)
-    .setHelpText('Выберите ключ правила. Список взят из текущего EDIT_CONFIG.rules.')
+    .setHelpText('Выберите код правила из действующего каталога правил.')
     .build();
   sheet.getRange(2, 4, fieldCount, 1).setDataValidation(ruleValidation);
 
   sheet.getRange(1, 1, lastRow, columnCount).createFilter();
 
   const widths = [
-    300, 180, 105, 190, 145, 220, 360, 420, 330,
-    190, 240, 145, 260, 360, 330, 330, 220, 210
+    300, 180, 105, 190, 240, 145, 220, 360, 420,
+    330, 190, 240, 145, 360, 330, 220, 210
   ];
   widths.forEach(function(width, index) {
     sheet.setColumnWidth(index + 1, width);
   });
 
   const notes = [
-    'Точный заголовок соответствующего столбца в листе «Результат». Не переименовывайте без одновременного изменения заголовка базы или настройки совместимости.',
-    'Выберите: Да, Нет или Только администратор. При публикации преобразуется соответственно в true, false или строку admin.',
+    'Точный заголовок соответствующего столбца в листе «Результат».',
+    'Выберите: Да, Нет или Только администратор.',
     'Флажок. Включён — пустое значение нельзя сохранить.',
-    'Ключ правила из будущего листа «Правила». Сейчас список построен по действующим EDIT_CONFIG.rules.',
+    'Код правила из листа «Правила».',
+    'Необязательный placeholder только для этого поля. Если пусто, используется placeholder выбранного правила из листа «Правила».',
     'Флажок. Используется для ФИО, даты рождения и СНИЛС: изменение обновляет данные идентификации текущего пользователя.',
     'Необязательное название поля в интерфейсе. Если пусто, используется заголовок поля.',
     'Краткое описание для подсказки поля.',
@@ -296,11 +293,9 @@ function formatFieldsConfigSheet_(sheet, fieldCount, ruleNames) {
     'Для подсказок: точное название листа-источника.',
     'Для подсказок: точный заголовок столбца на листе-источнике.',
     'Для подсказок: номер первой строки с данными.',
-    'Прежние заголовки поля. Каждый вариант указывайте с новой строки.',
-    'Для поля типа FILE: шаблон имени загружаемого файла.',
-    'Для поля типа FILE: необязательная ссылка на исходный шаблон документа.',
-    'Необязательная ссылка, отображаемая рядом с названием поля.',
-    'Подпись ссылки из предыдущего столбца.',
+    'Шаблон имени прикрепляемого файла. Текст в фигурных скобках заменяется значением соответствующего столбца листа «Результат». Например: «Документ - {Фамилия Имя Отчество (С)}». Названия внутри скобок должны точно совпадать с заголовками столбцов. Если ячейка пустая, соответствующий фрагмент имени будет пустым.',
+    'Необязательная HTTPS-ссылка, отображаемая рядом с названием поля. Можно указать ссылку на шаблон, инструкцию или другой ресурс.',
+    'Подпись ссылки из предыдущего столбца. Например: «Шаблон» или «Профиль ИАС «Спорт»».',
     'Встроенное действие после сохранения. Сейчас поддерживается UPDATE_SCHOOL_DATE.'
   ];
   notes.forEach(function(note, index) {

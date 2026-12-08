@@ -265,7 +265,7 @@ test('the spreadsheet menu is defined once and publishes the active configuratio
 
   assert.equal(onOpenDefinitions, 1, 'the Apps Script project must define exactly one onOpen handler');
   assert.ok(menu.includes("createMenu('ДБВv6 Документы')"));
-  assert.ok(menu.includes(".addItem('Сохранить настройки', 'publishConfigurationSnapshot')"));
+  assert.ok(menu.includes(".addItem('Сохранить конфигурации', 'publishConfigurationSnapshot')"));
   assert.ok(menu.includes(".addItem('Сбросить фильтры (Результат)', 'resetFilterFast')"));
   assert.ok(snapshot.includes('function publishConfigurationSnapshot()'));
 });

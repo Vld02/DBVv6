@@ -349,7 +349,11 @@ function getActiveEditConfig_() {
 
     const serialized = readConfigurationSnapshotFromProperties_(properties, snapshotId);
     const snapshot = parseConfigurationSnapshot_(serialized, 'ScriptProperties');
-    cache.put(CONFIG_SNAPSHOT_CACHE_KEY, serialized, CONFIG_SNAPSHOT_CACHE_TTL_SECONDS);
+    try {
+      cache.put(CONFIG_SNAPSHOT_CACHE_KEY, serialized, CONFIG_SNAPSHOT_CACHE_TTL_SECONDS);
+    } catch (cacheError) {
+      Logger.log('Не удалось восстановить кэш конфигурации; текущий запрос использует PropertiesService: ' + cacheError.message);
+    }
     return snapshot.editConfig;
   } finally {
     lock.releaseLock();
@@ -434,21 +438,26 @@ function storeConfigurationSnapshot_(serialized) {
 
     // Кэш ускоряет чтение, но его недоступность не отменяет успешную
     // постоянную публикацию. При промахе данные будут восстановлены из Properties.
-    cache.remove(CONFIG_SNAPSHOT_CACHE_KEY);
     try {
+      cache.remove(CONFIG_SNAPSHOT_CACHE_KEY);
       cache.put(CONFIG_SNAPSHOT_CACHE_KEY, serialized, CONFIG_SNAPSHOT_CACHE_TTL_SECONDS);
     } catch (cacheError) {
-      Logger.log('Не удалось заполнить кэш конфигурации; будет использоваться PropertiesService: ' + cacheError.message);
+      Logger.log('Не удалось обновить кэш конфигурации; будет использоваться PropertiesService: ' + cacheError.message);
     }
 
     // Старые части удаляем только после переключения активного указателя.
-    const allProperties = properties.getProperties();
-    Object.keys(allProperties).forEach(function(key) {
-      if (key.indexOf(CONFIG_SNAPSHOT_PROPERTY_PREFIX) === 0 &&
-          key.indexOf(prefix) !== 0) {
-        properties.deleteProperty(key);
-      }
-    });
+    try {
+      const allProperties = properties.getProperties();
+      Object.keys(allProperties).forEach(function(key) {
+        if (key.indexOf(CONFIG_SNAPSHOT_PROPERTY_PREFIX) === 0 &&
+            key.indexOf(prefix) !== 0) {
+          properties.deleteProperty(key);
+        }
+      });
+    } catch (cleanupError) {
+      // Неудачная очистка старых частей не отменяет уже опубликованную версию.
+      Logger.log('Не удалось удалить старые части снимка конфигурации: ' + cleanupError.message);
+    }
   } catch (error) {
     // Если активный указатель ещё не переключён, удаляем незавершённые части.
     // После переключения новый снимок уже является рабочей версией и удалять его нельзя.

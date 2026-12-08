@@ -20,6 +20,64 @@
 
 const FIELDS_CONFIG_SHEET_NAME = 'Поля';
 
+/** Создаёт лист «Правила» из начального каталога DocumentRules.gs. */
+function createRulesSheetFromCurrentConfig() {
+  const spreadsheet = getSpreadsheet();
+  if (spreadsheet.getSheetByName(RULES_CONFIG_SHEET_NAME)) {
+    throw new Error('Лист «' + RULES_CONFIG_SHEET_NAME + '» уже существует. Скрипт не будет его перезаписывать.');
+  }
+  const ruleNames = Object.keys(DOCUMENT_RULES_DEFAULTS);
+  if (!ruleNames.length) throw new Error('В DOCUMENT_RULES_DEFAULTS нет правил для создания листа.');
+  const rows = ruleNames.map(function(name) { return buildRulesConfigRow_(name, DOCUMENT_RULES_DEFAULTS[name]); });
+  const sheet = spreadsheet.insertSheet(RULES_CONFIG_SHEET_NAME);
+  const output = [RULES_CONFIG_COLUMNS.slice()].concat(rows);
+  try {
+    sheet.getRange(1, 1, output.length, RULES_CONFIG_COLUMNS.length).setValues(output);
+    formatRulesConfigSheet_(sheet, rows.length, ruleNames);
+    SpreadsheetApp.flush();
+  } catch (error) {
+    spreadsheet.deleteSheet(sheet);
+    throw error;
+  }
+  spreadsheet.toast('Создан лист «Правила». Перенесено правил: ' + rows.length + '.', 'ДБВv6', 8);
+  Logger.log('Создан лист «Правила». Перенесено правил: ' + rows.length);
+}
+
+function buildRulesConfigRow_(ruleName, ruleConfig) {
+  if (!ruleConfig || typeof ruleConfig !== 'object' || Array.isArray(ruleConfig)) throw new Error('Некорректная конфигурация правила «' + ruleName + '».');
+  const allowedProperties = ['description', 'placeholder', 'regex', 'maxLength'];
+  const unknownProperties = Object.keys(ruleConfig).filter(function(property) { return allowedProperties.indexOf(property) === -1; });
+  if (unknownProperties.length) throw new Error('У правила «' + ruleName + '» обнаружены неподдерживаемые свойства: ' + unknownProperties.join(', ') + '.');
+  if (typeof ruleConfig.description !== 'string' || typeof ruleConfig.placeholder !== 'string' || typeof ruleConfig.regex !== 'string' || !ruleConfig.regex) {
+    throw new Error('У правила «' + ruleName + '» должны быть заполнены описание, placeholder и Regex.');
+  }
+  if (ruleConfig.maxLength !== undefined && (!Number.isInteger(ruleConfig.maxLength) || ruleConfig.maxLength < 1)) {
+    throw new Error('Максимальная длина правила «' + ruleName + '» должна быть положительным целым числом.');
+  }
+  return [ruleName, ruleConfig.description, ruleConfig.placeholder, ruleConfig.regex, ruleConfig.maxLength === undefined ? '' : ruleConfig.maxLength];
+}
+
+function formatRulesConfigSheet_(sheet, ruleCount, ruleNames) {
+  const columnCount = RULES_CONFIG_COLUMNS.length;
+  const lastRow = ruleCount + 1;
+  sheet.setFrozenRows(1);
+  sheet.setTabColor('#6aa84f');
+  sheet.getRange(1, 1, 1, columnCount).setFontWeight('bold').setFontColor('#ffffff').setBackground('#38761d').setWrap(true).setVerticalAlignment('middle');
+  sheet.setRowHeight(1, 42);
+  sheet.getRange(2, 1, ruleCount, columnCount).setVerticalAlignment('top').setWrap(true);
+  [1, 2, 3, 4].forEach(function(column) { sheet.getRange(2, column, ruleCount, 1).setNumberFormat('@'); });
+  sheet.getRange(2, 5, ruleCount, 1).setNumberFormat('0');
+  const ruleValidation = SpreadsheetApp.newDataValidation().requireValueInList(ruleNames, true).setAllowInvalid(false)
+    .setHelpText('Код правила связывает настройки из этой строки с программной обработкой.').build();
+  sheet.getRange(2, 1, ruleCount, 1).setDataValidation(ruleValidation);
+  sheet.getRange(1, 1, lastRow, columnCount).createFilter();
+  [190, 420, 220, 420, 150].forEach(function(width, index) { sheet.setColumnWidth(index + 1, width); });
+  sheet.getRange(1, 1).setNote('Код должен соответствовать коду, зарегистрированному в DocumentRules.gs и edit-rules.js.');
+  sheet.getRange(1, 3).setNote('Общий placeholder. Индивидуальный placeholder из листа «Поля» имеет приоритет.');
+  sheet.getRange(1, 4).setNote('Регулярное выражение для основной проверки. Дополнительные проверки выполняются связанными функциями.');
+  sheet.getRange(1, 5).setNote('Необязательное ограничение длины. Пустая ячейка означает, что отдельного ограничения нет.');
+}
+
 const FIELDS_CONFIG_COLUMNS = Object.freeze([
   'Заголовок поля',
   'Редактирование',
@@ -72,13 +130,13 @@ function createFieldsSheetFromCurrentConfig() {
   }
 
   const fields = EDIT_CONFIG && EDIT_CONFIG.fields;
-  const rules = EDIT_CONFIG && EDIT_CONFIG.rules;
+  const rules = DOCUMENT_RULES_DEFAULTS;
 
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
     throw new Error('Не найдена действующая конфигурация EDIT_CONFIG.fields.');
   }
   if (!rules || typeof rules !== 'object' || Array.isArray(rules)) {
-    throw new Error('Не найдена действующая конфигурация EDIT_CONFIG.rules.');
+    throw new Error('Не найдена конфигурация DOCUMENT_RULES_DEFAULTS.');
   }
 
   const ruleNames = Object.keys(rules);
@@ -114,13 +172,6 @@ function createFieldsSheetFromCurrentConfig() {
   Logger.log('Создан лист «Поля». Перенесено полей: ' + rows.length);
 }
 
-/**
- * Однократно переводит уже существующий лист «Поля» со старой структуры
- * на актуальную, сохраняя введённые пользователем настройки.
- *
- * Перед изменением создаётся скрытая резервная копия исходного листа.
- * Сама функция не должна запускаться повторно после успешного перехода.
- */
 /**
  * Преобразует одну запись EDIT_CONFIG.fields в строку нового листа.
  * Структурированные свойства разнесены по отдельным колонкам.
@@ -291,7 +342,7 @@ function formatFieldsConfigSheet_(sheet, fieldCount, ruleNames) {
     'Точный заголовок соответствующего столбца в листе «Результат».',
     'Выберите: Да, Нет или Только администратор.',
     'Флажок. Включён — пустое значение нельзя сохранить.',
-    'Код правила. Пока каталог находится в EDIT_CONFIG.rules; после подключения листа «Правила» список будет браться оттуда.',
+    'Код правила из листа «Правила».',
     'Необязательный placeholder только для этого поля. Если пусто, используется placeholder выбранного правила из листа «Правила».',
     'Флажок. Используется для ФИО, даты рождения и СНИЛС: изменение обновляет данные идентификации текущего пользователя.',
     'Необязательное название поля в интерфейсе. Если пусто, используется заголовок поля.',

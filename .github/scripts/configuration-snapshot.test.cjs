@@ -253,11 +253,12 @@ test('fields parser rejects missing rules and validates the new placeholder/link
 
 test('rules sheet uses the five approved columns and supports reordered columns', () => {
   const context = createConfigurationContext();
-  const canonical = Array.from(context.RULES_CONFIG_COLUMNS);
+  const canonical = Array.from(vm.runInContext('RULES_CONFIG_COLUMNS', context));
   const reordered = [canonical[3], canonical[0], canonical[4], canonical[2], canonical[1]];
-  const names = Object.keys(context.DOCUMENT_RULES_DEFAULTS);
+  const defaults = vm.runInContext('DOCUMENT_RULES_DEFAULTS', context);
+  const names = Object.keys(defaults);
   const rows = names.map(name => {
-    const source = Array.from(context.buildRulesConfigRow_(name, context.DOCUMENT_RULES_DEFAULTS[name]));
+    const source = Array.from(context.buildRulesConfigRow_(name, defaults[name]));
     const values = Object.fromEntries(canonical.map((header, index) => [header, source[index]]));
     return reordered.map(header => values[header]);
   });
@@ -282,9 +283,10 @@ test('rules sheet uses the five approved columns and supports reordered columns'
 
 test('rules parser rejects invalid regex, duplicate codes and missing registered rules', () => {
   const context = createConfigurationContext();
-  const headers = Array.from(context.RULES_CONFIG_COLUMNS);
-  const names = Object.keys(context.DOCUMENT_RULES_DEFAULTS);
-  const rows = names.map(name => Array.from(context.buildRulesConfigRow_(name, context.DOCUMENT_RULES_DEFAULTS[name])));
+  const headers = Array.from(vm.runInContext('RULES_CONFIG_COLUMNS', context));
+  const defaults = vm.runInContext('DOCUMENT_RULES_DEFAULTS', context);
+  const names = Object.keys(defaults);
+  const rows = names.map(name => Array.from(context.buildRulesConfigRow_(name, defaults[name])));
   const makeSheet = values => ({
     getLastColumn: () => headers.length,
     getLastRow: () => values.length + 1,

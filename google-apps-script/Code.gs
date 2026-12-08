@@ -2133,7 +2133,7 @@ function validateEditableFieldValue_(columnName, value, adminAccessToken = '', a
   if (!rule) throw new Error('Для поля не найдено правило проверки.');
 
   const normalizedValue = String(value ?? '').trim();
-  validateDocumentRuleValue_(fieldConfig.rule, normalizedValue, columnName);
+  validateDocumentRuleValue_(fieldConfig.rule, normalizedValue, columnName, rule);
   if (normalizedValue === '') {
     if (fieldConfig.required) throw new Error('Обязательное поле нельзя оставить пустым.');
     return { fieldConfig, rule, value: normalizedValue };

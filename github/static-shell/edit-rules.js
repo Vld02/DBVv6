@@ -83,10 +83,12 @@
       formatInput: value => value.replace(/\D/g, '').slice(0, 4),
       validateValue: (value, validation) => {
         const year = Number(value);
-        const minimumYear = Number(validation && validation.enrollmentYearMin);
-        const offset = Number(validation && validation.enrollmentYearOffset);
-        return Number.isInteger(year) && Number.isInteger(minimumYear) && Number.isInteger(offset) &&
-          year >= minimumYear && year <= new Date().getFullYear() + offset;
+        if (!validation || !Number.isInteger(Number(validation.enrollmentYearMin)) ||
+            !Number.isInteger(Number(validation.enrollmentYearOffset))) return true;
+        const minimumYear = Number(validation.enrollmentYearMin);
+        const offset = Number(validation.enrollmentYearOffset);
+        return Number.isInteger(year) && year >= minimumYear &&
+          year <= new Date().getFullYear() + offset;
       }
     }),
     CLASS_COURSE: Object.freeze({

@@ -187,14 +187,14 @@ test('fields parser rejects missing rules and validates the new placeholder/link
       );
       const parsed = readFieldsConfigSheet_(makeSheet([custom]));
 
-      let aliasPropertyError = '';
+      let removedLegacyPropertyError = '';
       try {
         buildFieldsConfigRow_(
           'Поле с aliases',
           { editable: true, rule: 'TEXT', required: false, isIdentityField: false, aliases: ['Старое имя'] },
           EDIT_CONFIG.rules
         );
-      } catch (e) { aliasPropertyError = e.message; }
+      } catch (e) { removedLegacyPropertyError = e.message; }
 
       let invalidLinkError = '';
       try {
@@ -214,7 +214,7 @@ test('fields parser rejects missing rules and validates the new placeholder/link
       return JSON.stringify({
         unknownRuleError,
         parsed,
-        aliasPropertyError,
+        removedLegacyPropertyError,
         invalidLinkError,
         columns: FIELDS_CONFIG_COLUMNS
       });
@@ -228,7 +228,7 @@ test('fields parser rejects missing rules and validates the new placeholder/link
     url: 'https://example.com/help',
     label: 'Инструкция'
   });
-  assert.match(actual.aliasPropertyError, /неподдерживаемые свойства/);
+  assert.match(actual.removedLegacyPropertyError, /неподдерживаемые свойства/);
   assert.match(actual.invalidLinkError, /https/);
   assert.ok(actual.columns.includes('Placeholder'));
   assert.ok(actual.columns.includes('Ссылка'));
@@ -240,9 +240,15 @@ test('fields parser rejects missing rules and validates the new placeholder/link
 test('production server reads edit fields from the published snapshot, not directly from EDIT_CONFIG', () => {
   const source = read('google-apps-script/Code.gs');
   const snapshot = read('google-apps-script/ConfigurationSnapshot.gs');
+  const fieldsSetup = read('google-apps-script/ConfigFieldsSetup.gs');
+  const documentsConfig = read('google-apps-script/ConfigDocuments.gs');
 
   assert.doesNotMatch(source, /EDIT_CONFIG\.(fields|rules)/);
   assert.match(source, /function getEditConfig\(\)\s*\{\s*return getActiveEditConfig_\(\);/);
+  assert.match(fieldsSetup, /function createFieldsSheetFromCurrentConfig\(\)/);
+  assert.doesNotMatch(fieldsSetup, /function migrateFieldsConfigSheetToCurrentLayout\(\)/);
+  assert.doesNotMatch(documentsConfig, /LEGACY_DOCUMENT_FIELD_HEADER_MAP|aliases/);
+  assert.doesNotMatch(source, /LEGACY_DOCUMENT_FIELD_HEADER_MAP|fieldConfig\.aliases/);
   assert.match(source, /function validateEditableFieldValue_\([\s\S]*?const editConfig = getActiveEditConfig_\(\);/);
   assert.match(source, /function prepareRowForClient\([\s\S]*?const editConfig = getActiveEditConfig_\(\);/);
   assert.match(snapshot, /getSheetByName\(FIELDS_CONFIG_SHEET_NAME\)/);

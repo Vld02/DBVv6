@@ -73,7 +73,7 @@ const EDIT_CONFIG = Object.freeze({
     // SUGGEST_TEXT: Текст можно ввести вручную или выбрать подсказку; обязательно задайте suggestions у поля.
     SUGGEST_TEXT: { placeholder: '', regex: '^.*$', special: 'suggest' },
     // FULL_NAME_RU: Ровно три слова с русской заглавной буквы: фамилия, имя и отчество.
-    FULL_NAME_RU: { placeholder: 'Иванов Иван Иванович', regex: '^\\s*[А-ЯЁ][а-яё]+\\s+[А-ЯЁ][а-яё]+\\s+[А-ЯЁ][а-яё]+\\s*
+    FULL_NAME_RU: { placeholder: 'Иванов Иван Иванович', regex: '^\\s*[А-ЯЁ][а-яё]+\\s+[А-ЯЁ][а-яё]+\\s+[А-ЯЁ][а-яё]+\\s*$' },
     // YEAR: Ровно четыре цифры в настроенном диапазоне года набора.
     YEAR: { placeholder: '2024', regex: '^\\d{4}$', special: 'year', min: 1950, maxOffset: 1 },
     // CLASS_COURSE: Арабское число 0–11 или римское обозначение I, II, III, IV, V, VI.

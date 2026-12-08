@@ -39,6 +39,27 @@ const FIELDS_CONFIG_COLUMNS = Object.freeze([
   'Действие после сохранения'
 ]);
 
+const FIELDS_CONFIG_LEGACY_COLUMNS = Object.freeze([
+  'Заголовок поля',
+  'Редактирование',
+  'Обязательное',
+  'Правило',
+  'Поле идентификации',
+  'Название в интерфейсе',
+  'Описание',
+  'Инструкция',
+  'Изображение',
+  'Лист-источник подсказок',
+  'Столбец подсказок',
+  'Первая строка подсказок',
+  'Прежние заголовки',
+  'Шаблон имени файла',
+  'Ссылка на шаблон файла',
+  'Ссылка рядом с полем',
+  'Текст ссылки',
+  'Действие после сохранения'
+]);
+
 const FIELDS_CONFIG_ALLOWED_PROPERTIES = Object.freeze([
   'editable',
   'rule',
@@ -111,6 +132,146 @@ function createFieldsSheetFromCurrentConfig() {
     8
   );
   Logger.log('Создан лист «Поля». Перенесено полей: ' + rows.length);
+}
+
+/**
+ * Однократно переводит уже существующий лист «Поля» со старой структуры
+ * на актуальную, сохраняя введённые пользователем настройки.
+ *
+ * Перед изменением создаётся скрытая резервная копия исходного листа.
+ * Сама функция не должна запускаться повторно после успешного перехода.
+ */
+function migrateFieldsConfigSheetToCurrentLayout() {
+  const spreadsheet = getSpreadsheet();
+  const sheet = spreadsheet.getSheetByName(FIELDS_CONFIG_SHEET_NAME);
+  if (!sheet) {
+    throw new Error('Лист «Поля» не найден. Для нового листа запусти createFieldsSheetFromCurrentConfig().');
+  }
+
+  const lastColumn = sheet.getLastColumn();
+  const headers = sheet.getRange(1, 1, 1, lastColumn).getDisplayValues()[0]
+    .map(function(value) { return String(value || '').trim(); });
+
+  if (headers.length === FIELDS_CONFIG_COLUMNS.length &&
+      FIELDS_CONFIG_COLUMNS.every(function(header, index) { return headers[index] === header; })) {
+    spreadsheet.toast('Лист «Поля» уже имеет актуальную структуру.', 'ДБВv6', 6);
+    return;
+  }
+
+  if (headers.length !== FIELDS_CONFIG_LEGACY_COLUMNS.length ||
+      !FIELDS_CONFIG_LEGACY_COLUMNS.every(function(header, index) { return headers[index] === header; })) {
+    throw new Error(
+      'Структура существующего листа «Поля» не совпадает с ожидаемой старой версией. ' +
+      'Автоматическое изменение отменено, чтобы не потерять данные.'
+    );
+  }
+
+  const lastRow = sheet.getLastRow();
+  const oldRows = lastRow >= 2
+    ? sheet.getRange(2, 1, lastRow - 1, lastColumn).getValues()
+    : [];
+  const oldIndex = {};
+  FIELDS_CONFIG_LEGACY_COLUMNS.forEach(function(header, index) {
+    oldIndex[header] = index;
+  });
+
+  const resultSheet = spreadsheet.getSheetByName('Результат');
+  const resultHeaders = resultSheet && resultSheet.getLastColumn() > 0
+    ? resultSheet.getRange(1, 1, 1, resultSheet.getLastColumn()).getDisplayValues()[0]
+      .map(function(value) { return String(value || '').trim(); })
+    : [];
+
+  const rows = oldRows.map(function(row, rowOffset) {
+    const fieldName = String(row[oldIndex['Заголовок поля']] || '').trim();
+    const aliasesText = String(row[oldIndex['Прежние заголовки']] || '').trim();
+
+    if (aliasesText) {
+      aliasesText.split(/\r?\n/).map(function(alias) { return alias.trim(); }).filter(Boolean)
+        .forEach(function(alias) {
+          if (!LEGACY_DOCUMENT_FIELD_HEADER_MAP ||
+              LEGACY_DOCUMENT_FIELD_HEADER_MAP[alias] !== fieldName) {
+            throw new Error(
+              'В строке ' + (rowOffset + 2) + ' найдена настройка прежнего заголовка «' +
+              alias + '», которую нельзя безопасно удалить. Миграция листа остановлена.'
+            );
+          }
+          // Проверяем, что в таблице уже есть новое имя столбца. Если его нет,
+          // старое имя пока ещё необходимо для работы приложения.
+          if (resultHeaders.indexOf(fieldName) === -1) {
+            throw new Error(
+              'Перед удалением прежнего заголовка «' + alias +
+              '» сначала выполни migrateSportRegisterDocumentColumns() для листа «Результат».'
+            );
+          }
+        });
+    }
+
+    const templateUrl = String(row[oldIndex['Ссылка на шаблон файла']] || '').trim();
+    const fieldUrl = String(row[oldIndex['Ссылка рядом с полем']] || '').trim();
+    if (templateUrl && fieldUrl && templateUrl !== fieldUrl) {
+      throw new Error(
+        'У поля «' + fieldName + '» одновременно заполнены две разные ссылки. ' +
+        'Объединить их автоматически нельзя.'
+      );
+    }
+
+    const linkUrl = fieldUrl || templateUrl;
+    let linkLabel = String(row[oldIndex['Текст ссылки']] || '').trim();
+    if (templateUrl && !linkLabel) linkLabel = 'Шаблон';
+    if (linkUrl && !linkLabel) linkLabel = 'Открыть ссылку';
+
+    return [
+      row[oldIndex['Заголовок поля']],
+      row[oldIndex['Редактирование']],
+      row[oldIndex['Обязательное']],
+      row[oldIndex['Правило']],
+      '',
+      row[oldIndex['Поле идентификации']],
+      row[oldIndex['Название в интерфейсе']],
+      row[oldIndex['Описание']],
+      row[oldIndex['Инструкция']],
+      row[oldIndex['Изображение']],
+      row[oldIndex['Лист-источник подсказок']],
+      row[oldIndex['Столбец подсказок']],
+      row[oldIndex['Первая строка подсказок']],
+      row[oldIndex['Шаблон имени файла']],
+      linkUrl,
+      linkUrl ? linkLabel : '',
+      row[oldIndex['Действие после сохранения']]
+    ];
+  });
+
+  const backupSuffix = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+  const backup = sheet.copyTo(spreadsheet);
+  const backupName = ('Поля_backup_' + backupSuffix).slice(0, 99);
+  backup.setName(backupName);
+  backup.hideSheet();
+
+  try {
+    const filter = sheet.getFilter();
+    if (filter) filter.remove();
+    sheet.clear();
+    const output = [FIELDS_CONFIG_COLUMNS.slice()].concat(rows);
+    sheet.getRange(1, 1, output.length, FIELDS_CONFIG_COLUMNS.length).setValues(output);
+    if (rows.length) formatFieldsConfigSheet_(sheet, rows.length, Object.keys(EDIT_CONFIG.rules));
+    else {
+      sheet.getRange(1, 1, 1, FIELDS_CONFIG_COLUMNS.length).setFontWeight('bold');
+      sheet.setFrozenRows(1);
+    }
+    SpreadsheetApp.flush();
+  } catch (error) {
+    throw new Error(
+      'Не удалось полностью обновить лист «Поля». Исходная копия сохранена на скрытом листе «' +
+      backupName + '». Причина: ' + error.message
+    );
+  }
+
+  spreadsheet.toast(
+    'Структура листа «Поля» обновлена. Резервная копия: ' + backupName + '.',
+    'ДБВv6',
+    10
+  );
+  Logger.log('Лист «Поля» мигрирован. Резервная копия: ' + backupName);
 }
 
 /**

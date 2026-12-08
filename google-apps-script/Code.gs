@@ -1350,9 +1350,8 @@ function loadAthleteDirectoryForClient(accessToken, login, password, snils) {
 }
 
 /**
- * Возвращает конфигурацию поля по текущему или прежнему заголовку таблицы.
- * aliases позволяют переименовать поле в интерфейсе, не теряя совместимость
- * с существующим заголовком листа «Результат».
+ * Возвращает конфигурацию поля по заголовку листа «Результат».
+ * Для одного старого заголовка временно используется явная карта миграции.
  * @param {string} columnName
  * @returns {Object|null}
  */
@@ -1361,17 +1360,10 @@ function getDocumentFieldConfig_(columnName, editConfig = null) {
   const activeConfig = editConfig || getActiveEditConfig_();
   if (!name) return null;
 
-  if (Object.prototype.hasOwnProperty.call(activeConfig.fields, name)) {
-    return activeConfig.fields[name];
-  }
-
-  for (const fieldConfig of Object.values(activeConfig.fields)) {
-    if (Array.isArray(fieldConfig.aliases) && fieldConfig.aliases.includes(name)) {
-      return fieldConfig;
-    }
-  }
-
-  return null;
+  const canonicalName = LEGACY_DOCUMENT_FIELD_HEADER_MAP[name] || name;
+  return Object.prototype.hasOwnProperty.call(activeConfig.fields, canonicalName)
+    ? activeConfig.fields[canonicalName]
+    : null;
 }
 
 /**

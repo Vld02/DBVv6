@@ -181,7 +181,7 @@ function readFieldsConfigSheet_(sheet) {
     const linkUrl = readFieldConfigText_(row, headerIndexes, 'Ссылка');
     const linkLabel = readFieldConfigText_(row, headerIndexes, 'Текст ссылки');
     if (linkUrl || linkLabel) {
-      if (!/^https:\\/\\//i.test(linkUrl) || !linkLabel) {
+      if (!/^https:\/\//i.test(linkUrl) || !linkLabel) {
         throw new Error('У поля «' + fieldName + '» ссылка и её подпись должны быть заполнены вместе; ссылка должна начинаться с https://.');
       }
       config.link = { url: linkUrl, label: linkLabel };

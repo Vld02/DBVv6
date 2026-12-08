@@ -64,9 +64,10 @@ jobs:
           node --check < google-apps-script/Code.gs
           node --check < google-apps-script/Config.gs
           node --check < google-apps-script/ConfigFieldsSetup.gs
+          node --check < google-apps-script/ConfigurationSnapshot.gs
 
-      - name: Run static shell and bridge tests
-        run: node --test .github/scripts/static-shell-local-first.test.cjs
+      - name: Run static shell, bridge, and configuration tests
+        run: node --test .github/scripts/static-shell-local-first.test.cjs .github/scripts/configuration-snapshot.test.cjs
 
   deploy:
     if: github.ref == 'refs/heads/main' && needs.validate.outputs.apps_script_configured == 'true'

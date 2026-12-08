@@ -55,7 +55,7 @@
   }
 
   function formatCertificateInput(value) {
-    let raw = String(value || '').toUpperCase().replace(/[^VIXА-ЯЁ0-9№#\\-\s]/g, '');
+    let raw = String(value || '').toUpperCase().replace(/[^VIXА-ЯЁ0-9№#\\-\\s]/g, '');
     raw = raw.replace(/#/g, '№');
     const roman = (raw.match(/[VIX]/g) || []).join('').slice(0, 4);
     const letters = raw.replace(/[^А-ЯЁ]/g, '').slice(0, 3);

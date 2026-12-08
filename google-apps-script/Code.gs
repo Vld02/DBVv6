@@ -3266,7 +3266,8 @@ function revokeExistingAttachmentLinkSharing() {
   if (!sheet || sheet.getLastRow() < 2 || sheet.getLastColumn() < 1) return { checked: 0, revoked: 0, errors: 0 };
   const lastCol = sheet.getLastColumn();
   const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
-  const fileColumns = header.map((name, index) => getDocumentFieldConfig_(name)?.rule === 'FILE' ? index : -1).filter(index => index >= 0);
+  const editConfig = getActiveEditConfig_();
+  const fileColumns = header.map((name, index) => getDocumentFieldConfig_(name, editConfig)?.rule === 'FILE' ? index : -1).filter(index => index >= 0);
   const dataRange = sheet.getRange(2, 1, sheet.getLastRow() - 1, lastCol);
   const values = dataRange.getValues();
   const notes = dataRange.getNotes();

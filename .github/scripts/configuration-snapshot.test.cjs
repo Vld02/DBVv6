@@ -310,12 +310,16 @@ test('production server reads edit fields and rules from the published snapshot'
   const documentRules = read('google-apps-script/DocumentRules.gs');
   const clientRules = read('github/static-shell/edit-rules.js');
   const app = read('github/static-shell/app.js');
+  const staticClientConfig = read('github/static-shell/client-config.js');
   const bootstrap = read('github/static-shell/bootstrap.js');
   const serviceWorker = read('github/static-shell/sw.js');
 
   assert.doesNotMatch(source, /EDIT_CONFIG\.(fields|rules)/);
   assert.doesNotMatch(documentsConfig, /rules\s*:\s*Object\.freeze/);
   assert.doesNotMatch(documentRules, /special\s*:|maxOffset\s*:|min\s*:/);
+  assert.match(documentRules, /const minimumYear = 1950;/);
+  assert.match(documentRules, /const maximumYearOffset = 1;/);
+  assert.doesNotMatch(staticClientConfig, /enrollmentYearMin|enrollmentYearOffset/);
   assert.match(documentRules, /DOCUMENT_RULE_HANDLERS[\s\S]*?YEAR[\s\S]*?validateEnrollmentYearRule_/);
   assert.match(documentRules, /validateDocumentRuleValue_/);
   assert.match(clientRules, /CLIENT_RULE_HANDLERS/);

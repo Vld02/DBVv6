@@ -762,12 +762,13 @@ test('service worker caches only the exact static shell files', async () => {
   const env = createServiceWorkerEnvironment();
   await env.install();
 
-  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv6-static-shell-v5']);
+  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv6-static-shell-v6']);
   assert.deepEqual(Array.from(env.cachedAssets), [
     './index.html',
     './client-config.js',
     './bootstrap.js',
     './bridge-client.js',
+    './edit-rules.js',
     './app.js',
     './assets/background-water.webp',
     './sw.js'
@@ -1133,7 +1134,7 @@ function createBootstrapEnvironment() {
     element.isConnected = true;
     scripts.push(element.src);
     bootstrapOrder.push('script:' + element.src);
-    if (element.src === './app.js') {
+    if (element.src === './edit-rules.js' || element.src === './app.js') {
       setTimeout(() => {
         if (typeof element.onload === 'function') element.onload();
       }, 0);
@@ -1243,6 +1244,9 @@ test('bootstrap retries forever with a short message and increasing capped inter
 
   await delay(20);
   assert.ok(env.scripts.includes('./app.js'), 'app.js must load without waiting for the iframe handshake');
+  assert.ok(env.scripts.includes('./edit-rules.js'), 'document rule handlers must load before app.js');
+  assert.ok(env.scripts.indexOf('./edit-rules.js') < env.scripts.indexOf('./app.js'),
+    'edit-rules.js must load before app.js');
   assert.ok(
     env.bootstrapOrder.indexOf('register-service-worker') <
       env.bootstrapOrder.indexOf('script:./app.js'),

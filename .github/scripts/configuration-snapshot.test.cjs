@@ -210,6 +210,5 @@ test('production server reads edit fields from the published snapshot, not direc
   assert.match(snapshot, /PropertiesService\.getScriptProperties\(\)/);
   assert.match(snapshot, /CacheService\.getScriptCache\(\)/);
   assert.match(snapshot, /properties\.setProperty\(CONFIG_SNAPSHOT_ACTIVE_PROPERTY, snapshotId\)/);
-  assert.match(snapshot, /function onOpen\(\)/);
-  assert.match(snapshot, /addItem\('Сохранить настройки', 'publishConfigurationSnapshot'\)/);
+  assert.doesNotMatch(snapshot, /function onOpen\(\)/, 'the existing spreadsheet menu must remain the only onOpen handler');
 });

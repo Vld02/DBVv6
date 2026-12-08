@@ -1,0 +1,205 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const test = require('node:test');
+
+const ROOT = path.resolve(__dirname, '../..');
+const read = relativePath => fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
+
+function createConfigurationContext() {
+  const sources = [
+    read('google-apps-script/ConfigDocuments.gs'),
+    read('google-apps-script/ConfigFieldsSetup.gs'),
+    read('google-apps-script/ConfigurationSnapshot.gs')
+  ].join('\n');
+
+  const context = vm.createContext({
+    console,
+    Logger: { log() {} },
+    Object,
+    Array,
+    String,
+    Number,
+    Boolean,
+    JSON,
+    Math,
+    Date,
+    RegExp,
+    Error,
+    Set,
+    Map
+  });
+  vm.runInContext(sources, context, { filename: 'configuration-sources.js' });
+  return context;
+}
+
+function makeSheetMock(context, rows) {
+  const header = vm.runInContext('FIELDS_CONFIG_COLUMNS.slice()', context);
+  return {
+    getLastColumn() {
+      return header.length;
+    },
+    getLastRow() {
+      return rows.length + 1;
+    },
+    getRange(row, _column, _rowCount, _columnCount) {
+      if (row === 1) {
+        return { getDisplayValues: () => [header] };
+      }
+      return { getValues: () => rows };
+    }
+  };
+}
+
+test('all current EDIT_CONFIG.fields survive a full sheet round trip without loss', () => {
+  const context = createConfigurationContext();
+  const result = vm.runInContext(`
+    (function() {
+      const fieldNames = Object.keys(EDIT_CONFIG.fields);
+      const rows = fieldNames.map(function(name) {
+        return buildFieldsConfigRow_(name, EDIT_CONFIG.fields[name], EDIT_CONFIG.rules);
+      });
+      const sheet = {
+        getLastColumn: function() { return FIELDS_CONFIG_COLUMNS.length; },
+        getLastRow: function() { return rows.length + 1; },
+        getRange: function(row) {
+          return row === 1
+            ? { getDisplayValues: function() { return [FIELDS_CONFIG_COLUMNS.slice()]; } }
+            : { getValues: function() { return rows; } };
+        }
+      };
+      const fields = readFieldsConfigSheet_(sheet);
+      validateFieldsConfig_(fields, EDIT_CONFIG.rules);
+      return JSON.stringify({
+        count: fieldNames.length,
+        original: EDIT_CONFIG.fields,
+        parsed: fields,
+        rules: Object.keys(EDIT_CONFIG.rules)
+      });
+    })()
+  `, context);
+
+  const actual = JSON.parse(result);
+  assert.ok(actual.count > 0, 'the current configuration must contain fields');
+  assert.deepEqual(actual.parsed, actual.original);
+  assert.ok(actual.rules.includes('FILE'));
+  assert.ok(actual.rules.includes('SUGGEST_TEXT'));
+});
+
+test('fields parser ignores empty rows but rejects a row without a field title', () => {
+  const context = createConfigurationContext();
+  const scenario = vm.runInContext(`
+    (function() {
+      const headers = FIELDS_CONFIG_COLUMNS.slice();
+      const blank = new Array(headers.length).fill('');
+      blank[2] = false;
+      blank[4] = false;
+      const valid = buildFieldsConfigRow_(
+        'Тестовое поле',
+        { editable: true, rule: 'TEXT', required: false, isIdentityField: false },
+        EDIT_CONFIG.rules
+      );
+      const sheet = {
+        getLastColumn: function() { return headers.length; },
+        getLastRow: function() { return 3; },
+        getRange: function(row) {
+          return row === 1
+            ? { getDisplayValues: function() { return [headers]; } }
+            : { getValues: function() { return [blank, valid]; } };
+        }
+      };
+      const parsed = readFieldsConfigSheet_(sheet);
+      const badRow = valid.slice();
+      badRow[0] = '';
+      const badSheet = {
+        getLastColumn: function() { return headers.length; },
+        getLastRow: function() { return 2; },
+        getRange: function(row) {
+          return row === 1
+            ? { getDisplayValues: function() { return [headers]; } }
+            : { getValues: function() { return [badRow]; } };
+        }
+      };
+      let error = '';
+      try { readFieldsConfigSheet_(badSheet); } catch (e) { error = e.message; }
+      return JSON.stringify({ names: Object.keys(parsed), error: error });
+    })()
+  `, context);
+
+  const actual = JSON.parse(scenario);
+  assert.deepEqual(actual.names, ['Тестовое поле']);
+  assert.match(actual.error, /не заполнен заголовок поля/);
+});
+
+test('fields parser and validator reject missing rules and duplicate aliases', () => {
+  const context = createConfigurationContext();
+  const result = vm.runInContext(`
+    (function() {
+      const headers = FIELDS_CONFIG_COLUMNS.slice();
+      function makeSheet(rows) {
+        return {
+          getLastColumn: function() { return headers.length; },
+          getLastRow: function() { return rows.length + 1; },
+          getRange: function(row) {
+            return row === 1
+              ? { getDisplayValues: function() { return [headers]; } }
+              : { getValues: function() { return rows; } };
+          }
+        };
+      }
+
+      const unknownRule = buildFieldsConfigRow_(
+        'Неизвестное правило',
+        { editable: true, rule: 'TEXT', required: false, isIdentityField: false },
+        EDIT_CONFIG.rules
+      );
+      unknownRule[3] = 'NO_SUCH_RULE';
+      let unknownRuleError = '';
+      try {
+        const fields = readFieldsConfigSheet_(makeSheet([unknownRule]));
+        validateFieldsConfig_(fields, EDIT_CONFIG.rules);
+      } catch (e) { unknownRuleError = e.message; }
+
+      const first = buildFieldsConfigRow_(
+        'Поле 1',
+        { editable: true, rule: 'TEXT', required: false, isIdentityField: false, aliases: ['Старое название'] },
+        EDIT_CONFIG.rules
+      );
+      const second = buildFieldsConfigRow_(
+        'Поле 2',
+        { editable: true, rule: 'TEXT', required: false, isIdentityField: false, aliases: ['Старое название'] },
+        EDIT_CONFIG.rules
+      );
+      let duplicateAliasError = '';
+      try {
+        const fields = readFieldsConfigSheet_(makeSheet([first, second]));
+        validateFieldsConfig_(fields, EDIT_CONFIG.rules);
+      } catch (e) { duplicateAliasError = e.message; }
+
+      return JSON.stringify({ unknownRuleError, duplicateAliasError });
+    })()
+  `, context);
+
+  const actual = JSON.parse(result);
+  assert.match(actual.unknownRuleError, /отсутствующее правило/);
+  assert.match(actual.duplicateAliasError, /назначен нескольким полям/);
+});
+
+test('production server reads edit fields from the published snapshot, not directly from EDIT_CONFIG', () => {
+  const source = read('google-apps-script/Code.gs');
+  const snapshot = read('google-apps-script/ConfigurationSnapshot.gs');
+
+  assert.doesNotMatch(source, /EDIT_CONFIG\.(fields|rules)/);
+  assert.match(source, /function getEditConfig\(\)\s*\{\s*return getActiveEditConfig_\(\);/);
+  assert.match(source, /function validateEditableFieldValue_\([\s\S]*?const editConfig = getActiveEditConfig_\(\);/);
+  assert.match(source, /function prepareRowForClient\([\s\S]*?const editConfig = getActiveEditConfig_\(\);/);
+  assert.match(snapshot, /getSheetByName\(FIELDS_CONFIG_SHEET_NAME\)/);
+  assert.match(snapshot, /PropertiesService\.getScriptProperties\(\)/);
+  assert.match(snapshot, /CacheService\.getScriptCache\(\)/);
+  assert.match(snapshot, /properties\.setProperty\(CONFIG_SNAPSHOT_ACTIVE_PROPERTY, snapshotId\)/);
+  assert.match(snapshot, /function installConfigurationMenuTrigger\(\)/);
+  assert.match(snapshot, /addItem\('Сохранить настройки', 'publishConfigurationSnapshot'\)/);
+});

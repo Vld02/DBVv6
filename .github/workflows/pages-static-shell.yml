@@ -65,7 +65,6 @@ jobs:
           node --check github/legacy-static-shell-sw.js
           node --check < google-apps-script/Code.gs
           node --check < google-apps-script/Config.gs
-          node --check < google-apps-script/ConfigDocuments.gs
           node --check < google-apps-script/ConfigFieldsSetup.gs
           node --check < google-apps-script/DocumentRules.gs
           node --check < google-apps-script/ConfigurationSnapshot.gs

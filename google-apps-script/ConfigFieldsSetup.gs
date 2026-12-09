@@ -2,8 +2,8 @@
  * Создание конфигурационных листов «Поля» и «Правила».
  *
  * Запускать вручную один раз из редактора Apps Script:
- * createFieldsSheetFromCurrentConfig — лист «Поля».
- * createRulesSheetFromCurrentConfig — лист «Правила».
+ * createFieldsSheet — лист «Поля».
+ * createRulesSheet — лист «Правила».
  *
  * Начальные значения полей находятся в INITIAL_FIELDS_CONFIG ниже и используются
  * только для первоначального создания листа «Поля». После публикации рабочим
@@ -22,7 +22,7 @@
 const FIELDS_CONFIG_SHEET_NAME = 'Поля';
 
 /** Создаёт лист «Правила» из начального каталога DocumentRules.gs. */
-function createRulesSheetFromCurrentConfig() {
+function createRulesSheet() {
   const spreadsheet = getSpreadsheet();
   if (spreadsheet.getSheetByName(RULES_CONFIG_SHEET_NAME)) {
     throw new Error('Лист «' + RULES_CONFIG_SHEET_NAME + '» уже существует. Скрипт не будет его перезаписывать.');
@@ -289,7 +289,7 @@ const INITIAL_FIELDS_CONFIG = Object.freeze({
  * Создаёт лист «Поля» и заполняет его всеми текущими настройками полей.
  * Повторный запуск безопасно останавливается, если лист уже существует.
  */
-function createFieldsSheetFromCurrentConfig() {
+function createFieldsSheet() {
   const spreadsheet = getSpreadsheet();
   const existingSheet = spreadsheet.getSheetByName(FIELDS_CONFIG_SHEET_NAME);
 

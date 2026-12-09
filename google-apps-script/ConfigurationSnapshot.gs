@@ -72,7 +72,7 @@ function publishConfigurationSnapshot() {
   );
 }
 
-/** Преобразует табличный лист «Поля» в объект, совместимый с EDIT_CONFIG.fields. */
+/** Преобразует табличный лист «Поля» в объект настроек полей. */
 function readFieldsConfigSheet_(sheet) {
   const lastColumn = sheet.getLastColumn();
   if (lastColumn < FIELDS_CONFIG_COLUMNS.length) {
@@ -375,7 +375,8 @@ function validateFieldsConfig_(fields, rules) {
 /**
  * Возвращает опубликованный editConfig.
  * CacheService проверяется первым. ScriptProperties читается только при промахе.
- * До первой публикации возвращается исходный EDIT_CONFIG из кода.
+ * До первой публикации конфигурации функция выдаёт ошибку: сначала нужно
+ * создать листы «Поля» и «Правила» и выполнить «Сохранить конфигурации».
  */
 function getActiveEditConfig_() {
   const cache = CacheService.getScriptCache();
@@ -416,7 +417,9 @@ function getActiveEditConfig_() {
 
     const properties = PropertiesService.getScriptProperties();
     const snapshotId = properties.getProperty(CONFIG_SNAPSHOT_ACTIVE_PROPERTY);
-    if (!snapshotId) return { fields: EDIT_CONFIG.fields, rules: DOCUMENT_RULES_DEFAULTS };
+    if (!snapshotId) {
+      throw new Error('Конфигурация документов ещё не опубликована. Создайте листы «Поля» и «Правила», затем выполните команду «Сохранить конфигурации».');
+    }
 
     const serialized = readConfigurationSnapshotFromProperties_(properties, snapshotId);
     const snapshot = parseConfigurationSnapshot_(serialized, 'ScriptProperties');

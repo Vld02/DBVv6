@@ -70,7 +70,7 @@ function publishConfigurationSnapshot() {
   spreadsheet.toast(
     'Настройки опубликованы. Полей: ' + Object.keys(fields).length +
     ', правил: ' + Object.keys(rules).length +
-    ', общих настроек: ' + Object.keys(settings).length + '.'
+    ', общих настроек: ' + Object.keys(settings).length + '.',
     'ДБВv6',
     8
   );

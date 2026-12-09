@@ -4,10 +4,11 @@
  * Запускать вручную один раз из редактора Apps Script:
  * createFieldsSheet — лист «Поля».
  * createRulesSheet — лист «Правила».
+ * createSettingsSheet — лист «Настройки».
  *
- * Начальные значения полей находятся в INITIAL_FIELDS_CONFIG ниже и используются
- * только для первоначального создания листа «Поля». После публикации рабочим
- * источником настроек полей становится таблица.
+ * Начальные значения полей и общих настроек находятся в этом файле и используются
+ * только для первоначального создания конфигурационных листов. После публикации
+ * рабочим источником настроек становится таблица.
  *
  * ВАЖНО:
  * - лист создаётся только если листа «Поля» ещё нет;
@@ -77,6 +78,101 @@ function formatRulesConfigSheet_(sheet, ruleCount, ruleNames) {
   sheet.getRange(1, 3).setNote('Общий placeholder. Индивидуальный placeholder из листа «Поля» имеет приоритет.');
   sheet.getRange(1, 4).setNote('Регулярное выражение для основной проверки. Дополнительные проверки выполняются связанными функциями.');
   sheet.getRange(1, 5).setNote('Необязательное ограничение длины. Пустая ячейка означает, что отдельного ограничения нет.');
+}
+
+
+const SETTINGS_CONFIG_SHEET_NAME = 'Настройки';
+const SETTINGS_CONFIG_COLUMNS = Object.freeze([
+  'Код настройки',
+  'Значение',
+  'Описание'
+]);
+
+/** Начальные значения общих настроек, используемые только для создания листа. */
+const DOCUMENT_SETTINGS_DEFAULTS = Object.freeze({
+  ATTACHMENTS_FOLDER_URL: Object.freeze({
+    value: 'https://drive.google.com/drive/folders/1AyjWNspWbBVswPdrSy0M-JEbvZBzsjq1',
+    description: 'Папка Google Drive, в которую загружаются файлы спортсменов.'
+  }),
+  YANDEX_DISK_ROOT: Object.freeze({
+    value: 'app:/Пользователи',
+    description: 'Корневая папка резервного хранения файлов в Яндекс Диске.'
+  }),
+  USER_FOLDER_TEMPLATE: Object.freeze({
+    value: '{Фамилия Имя Отчество (С)} - {Дата рождения (С)} - {Год набора (С)}',
+    description: 'Шаблон имени папки спортсмена. Маркеры в фигурных скобках заменяются значениями одноимённых столбцов листа «Результат».'
+  })
+});
+
+/** Создаёт лист «Настройки» из начальных значений. Существующий лист не изменяется. */
+function createSettingsSheet() {
+  const spreadsheet = getSpreadsheet();
+  if (spreadsheet.getSheetByName(SETTINGS_CONFIG_SHEET_NAME)) {
+    throw new Error('Лист «' + SETTINGS_CONFIG_SHEET_NAME + '» уже существует. Скрипт не будет его перезаписывать.');
+  }
+
+  const settingNames = Object.keys(DOCUMENT_SETTINGS_DEFAULTS);
+  if (!settingNames.length) throw new Error('В DOCUMENT_SETTINGS_DEFAULTS нет настроек.');
+  const rows = settingNames.map(function(name) {
+    return buildSettingsConfigRow_(name, DOCUMENT_SETTINGS_DEFAULTS[name]);
+  });
+
+  const sheet = spreadsheet.insertSheet(SETTINGS_CONFIG_SHEET_NAME);
+  const output = [SETTINGS_CONFIG_COLUMNS.slice()].concat(rows);
+  try {
+    sheet.getRange(1, 1, output.length, SETTINGS_CONFIG_COLUMNS.length).setValues(output);
+    formatSettingsConfigSheet_(sheet, rows.length, settingNames);
+    SpreadsheetApp.flush();
+  } catch (error) {
+    spreadsheet.deleteSheet(sheet);
+    throw error;
+  }
+
+  spreadsheet.toast('Создан лист «Настройки». Перенесено настроек: ' + rows.length + '.', 'ДБВv6', 8);
+  Logger.log('Создан лист «Настройки». Перенесено настроек: ' + rows.length);
+}
+
+function buildSettingsConfigRow_(settingName, settingConfig) {
+  if (!Object.prototype.hasOwnProperty.call(DOCUMENT_SETTINGS_DEFAULTS, settingName)) {
+    throw new Error('Неизвестный код настройки «' + settingName + '».');
+  }
+  if (!settingConfig || typeof settingConfig !== 'object' ||
+      typeof settingConfig.value !== 'string' || !settingConfig.value.trim() ||
+      typeof settingConfig.description !== 'string' || !settingConfig.description.trim()) {
+    throw new Error('У настройки «' + settingName + '» должны быть текстовые значение и описание.');
+  }
+  return [settingName, settingConfig.value, settingConfig.description];
+}
+
+function formatSettingsConfigSheet_(sheet, settingCount, settingNames) {
+  const columnCount = SETTINGS_CONFIG_COLUMNS.length;
+  const lastRow = settingCount + 1;
+  sheet.setFrozenRows(1);
+  sheet.setTabColor('#6aa84f');
+  sheet.getRange(1, 1, 1, columnCount)
+    .setFontWeight('bold')
+    .setFontColor('#ffffff')
+    .setBackground('#38761d')
+    .setWrap(true)
+    .setVerticalAlignment('middle');
+  sheet.setRowHeight(1, 42);
+  sheet.getRange(2, 1, settingCount, columnCount).setVerticalAlignment('top').setWrap(true);
+  sheet.getRange(2, 1, settingCount, 2).setNumberFormat('@');
+
+  const settingValidation = SpreadsheetApp.newDataValidation()
+    .requireValueInList(settingNames, true)
+    .setAllowInvalid(false)
+    .setHelpText('Выберите зарегистрированный код настройки.')
+    .build();
+  sheet.getRange(2, 1, settingCount, 1).setDataValidation(settingValidation);
+  sheet.getRange(1, 1, lastRow, columnCount).createFilter();
+  [240, 620, 480].forEach(function(width, index) {
+    sheet.setColumnWidth(index + 1, width);
+  });
+
+  sheet.getRange(1, 1).setNote('Постоянный код настройки. Не переименовывайте его.');
+  sheet.getRange(1, 2).setNote('Значение настройки. Программа проверяет его формат при публикации.');
+  sheet.getRange(1, 3).setNote('Справочное описание. Изменение описания не влияет на работу приложения.');
 }
 
 const FIELDS_CONFIG_COLUMNS = Object.freeze([

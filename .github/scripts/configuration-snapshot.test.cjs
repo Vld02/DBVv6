@@ -55,13 +55,13 @@ function makeSheetMock(context, rows) {
   };
 }
 
-test('all current EDIT_CONFIG.fields survive a full sheet round trip without loss', () => {
+test('all initial field defaults survive a full sheet round trip without loss', () => {
   const context = createConfigurationContext();
   const result = vm.runInContext(`
     (function() {
-      const fieldNames = Object.keys(EDIT_CONFIG.fields);
+      const fieldNames = Object.keys(INITIAL_FIELDS_CONFIG.fields);
       const rows = fieldNames.map(function(name) {
-        return buildFieldsConfigRow_(name, EDIT_CONFIG.fields[name], DOCUMENT_RULES_DEFAULTS);
+        return buildFieldsConfigRow_(name, INITIAL_FIELDS_CONFIG.fields[name], DOCUMENT_RULES_DEFAULTS);
       });
       const sheet = {
         getLastColumn: function() { return FIELDS_CONFIG_COLUMNS.length; },
@@ -89,7 +89,7 @@ test('all current EDIT_CONFIG.fields survive a full sheet round trip without los
       validateFieldsConfig_(fields, rules);
       return JSON.stringify({
         count: fieldNames.length,
-        original: EDIT_CONFIG.fields,
+        original: INITIAL_FIELDS_CONFIG.fields,
         parsed: fields,
         rules: Object.keys(rules),
         rulesConfig: rules
@@ -332,6 +332,11 @@ test('production server reads edit fields and rules from the published snapshot'
   const serviceWorker = read('github/static-shell/sw.js');
 
   assert.doesNotMatch(source, /EDIT_CONFIG\.(fields|rules)/);
+  assert.doesNotMatch(documentsConfig, /EDIT_CONFIG|INITIAL_FIELDS_CONFIG/);
+  assert.match(fieldsSetup, /const INITIAL_FIELDS_CONFIG = Object\.freeze/);
+  assert.match(fieldsSetup, /const fields = INITIAL_FIELDS_CONFIG && INITIAL_FIELDS_CONFIG\.fields/);
+  assert.doesNotMatch(snapshot, /EDIT_CONFIG/);
+  assert.match(snapshot, /if \(!snapshotId\)[\s\S]*?Конфигурация документов ещё не опубликована/);
   assert.doesNotMatch(documentsConfig, /rules\s*:\s*Object\.freeze/);
   assert.doesNotMatch(documentRules, /special\s*:|maxOffset\s*:|min\s*:/);
   assert.match(documentRules, /const minimumYear = 1950;/);

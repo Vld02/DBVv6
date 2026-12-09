@@ -14,7 +14,7 @@ function buildPublicClientConfig_() {
   const clientConfig = {
     storageKeys: Object.assign({}, GENERAL_CLIENT_CONFIG.storageKeys, TechnicalConfig.storageKeys),
     storageRetention,
-    timings: Object.assign({}, GENERAL_CLIENT_CONFIG.timings, TRAINING_CONFIG.client.timings, DOCUMENTS_CONFIG.client.timings),
+    timings: Object.assign({}, GENERAL_CLIENT_CONFIG.timings, TRAINING_CONFIG.client.timings),
     urls: {
       ipLookup: GENERAL_CLIENT_CONFIG.urls.ipLookup,
       attendanceTable: TRAINING_CONFIG.client.urls.attendanceTable,
@@ -31,7 +31,7 @@ function buildPublicClientConfig_() {
     noGroupLabel: TRAINING_CONFIG.noGroupLabel,
     validation: getEnrollmentYearValidationConfig_(),
     responsive: responsiveConfig,
-    documentSections: DOCUMENTS_CONFIG.client.documentSections
+    documentSections: GENERAL_CLIENT_CONFIG.documentSections
   };
 
   return {
@@ -2191,7 +2191,7 @@ function setValueWithSiteEditNote_(cell, newValue, historyTimestamp, options = {
 
 function runFieldOnSaveAction_(fieldConfig, sheet, header, rowIndex, historyTimestamp) {
   if (fieldConfig.onSave !== 'UPDATE_SCHOOL_DATE') return false;
-  const schoolUpdatedCol = header.indexOf(DOCUMENTS_CONFIG.schoolInfoUpdatedHeader);
+  const schoolUpdatedCol = header.indexOf('Дата обн. инф. о школе (С)');
   if (schoolUpdatedCol === -1) return false;
   const timestamp = historyTimestamp;
   const cell = sheet.getRange(rowIndex, schoolUpdatedCol + 1);
@@ -2418,6 +2418,15 @@ function ensureYandexDiskFolder_(path, token) {
 }
 
 /**
+ * Возвращает корневую папку Яндекс Диска из опубликованных серверных настроек.
+ */
+function getConfiguredYandexDiskRoot_() {
+  const rootPath = String(getActiveSettings_().YANDEX_DISK_ROOT || '').trim();
+  if (!rootPath) throw new Error('В листе «Настройки» не задан корень Яндекс Диска.');
+  return rootPath;
+}
+
+/**
  * Загружает резервную копию файла в папку приложения Яндекс Диска.
  * @param {GoogleAppsScript.Base.Blob} blob
  * @param {string} userFolderName
@@ -2426,7 +2435,7 @@ function ensureYandexDiskFolder_(path, token) {
  */
 function uploadAttachmentToYandexDisk_(blob, userFolderName, fileName, fileBytes) {
   const token = getYandexDiskOAuthToken_();
-  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи ДБВv6');
+  const rootPath = getConfiguredYandexDiskRoot_();
   const userFolder = sanitizeYandexDiskPathPart_(userFolderName);
   const safeFileName = sanitizeYandexDiskPathPart_(fileName);
   const userPath = rootPath + '/' + userFolder;
@@ -2585,7 +2594,7 @@ function moveYandexAttachmentToTrash_(filePath) {
  */
 function testYandexDiskConnection() {
   const token = getYandexDiskOAuthToken_();
-  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи ДБВv6');
+  const rootPath = getConfiguredYandexDiskRoot_();
   ensureYandexDiskFolder_(rootPath, token);
   const rootCache = CacheService.getScriptCache();
   const rootCacheKey = 'YANDEX_DISK_ROOT_' + Utilities.base64EncodeWebSafe(rootPath).replace(/=+$/g, '');
@@ -3021,7 +3030,8 @@ function uploadDocumentAttachment(formData) {
 
 function uploadDocumentAttachmentInternal_(formData) {
   const totalStartedAt = Date.now();
-  const attachmentsFolderUrl = String(DOCUMENTS_CONFIG.attachmentsFolderUrl || '').trim();
+  const documentSettings = getActiveSettings_();
+  const attachmentsFolderUrl = String(documentSettings.ATTACHMENTS_FOLDER_URL || '').trim();
   if (!attachmentsFolderUrl) {
     throw new Error('В ДБВv6 ещё не настроена папка Google Drive для прикреплённых файлов.');
   }
@@ -3072,7 +3082,7 @@ function uploadDocumentAttachmentInternal_(formData) {
 
   const targetCell = sheet.getRange(rowIndex, targetCol + 1);
     const previousStorageValue = getAttachmentStorageValueFromCell_(targetCell);
-    const folderName = renderAttachmentTemplate_(DOCUMENTS_CONFIG.userFolder, header, row);
+    const folderName = renderAttachmentTemplate_({ template: documentSettings.USER_FOLDER_TEMPLATE }, header, row);
     const fileTemplate = fieldConfig.file;
     if (!fileTemplate || typeof fileTemplate.template !== 'string' || !fileTemplate.template) {
       throw new Error('Для FILE-поля «' + columnName + '» не настроен шаблон имени.');

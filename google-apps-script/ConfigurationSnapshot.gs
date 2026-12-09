@@ -1,31 +1,33 @@
 /**
  * ПУБЛИКАЦИЯ И ХРАНЕНИЕ СНИМКА КОНФИГУРАЦИИ
  *
- * Настройки редактирования читаются из двух листов: «Поля» и «Правила».
- * Этот файл проверяет обе таблицы и публикует единый editConfig.
+ * Настройки читаются из трёх листов: «Поля», «Правила» и «Настройки».
+ * Этот файл проверяет их согласованность и публикует единый снимок.
  *
  * При обычной работе сайта конфигурационная таблица не читается:
  * сначала используется ScriptCache, при промахе — ScriptProperties.
- * До первой публикации используются исходные настройки из кода.
+ * Снимки версии 1 продолжают обслуживать редактирование полей и правил;
+ * серверные настройки доступны после публикации снимка версии 2.
  */
 
-const CONFIG_SNAPSHOT_FORMAT_VERSION = 1;
+const CONFIG_SNAPSHOT_FORMAT_VERSION = 2;
 const CONFIG_SNAPSHOT_ACTIVE_PROPERTY = 'dbv6_config_active_snapshot_v1';
 const CONFIG_SNAPSHOT_PROPERTY_PREFIX = 'dbv6_config_snapshot_v1_';
-const CONFIG_SNAPSHOT_CACHE_KEY = 'dbv6_edit_config_snapshot_v1';
+const CONFIG_SNAPSHOT_CACHE_KEY = 'dbv6_edit_config_snapshot_v2';
 const CONFIG_SNAPSHOT_CACHE_TTL_SECONDS = 21600;
 const CONFIG_SNAPSHOT_PROPERTY_CHUNK_LENGTH = 1500;
 const CONFIG_SNAPSHOT_MAX_BYTES = 200 * 1024;
 
 /**
- * Читает листы «Поля» и «Правила», проверяет их связь и публикует
- * единый снимок конфигурации. При любой ошибке предыдущая версия остаётся активной.
+ * Читает листы «Поля», «Правила» и «Настройки», проверяет их и публикует
+ * единый снимок. При любой ошибке предыдущая версия остаётся активной.
  */
 function publishConfigurationSnapshot() {
   const startedAt = Date.now();
   const spreadsheet = getSpreadsheet();
   const fieldsSheet = spreadsheet.getSheetByName(FIELDS_CONFIG_SHEET_NAME);
   const rulesSheet = spreadsheet.getSheetByName(RULES_CONFIG_SHEET_NAME);
+  const settingsSheet = spreadsheet.getSheetByName(SETTINGS_CONFIG_SHEET_NAME);
 
   if (!fieldsSheet) {
     throw new Error('Не найден лист «' + FIELDS_CONFIG_SHEET_NAME + '». Сначала создай его.');
@@ -33,11 +35,16 @@ function publishConfigurationSnapshot() {
   if (!rulesSheet) {
     throw new Error('Не найден лист «' + RULES_CONFIG_SHEET_NAME + '». Сначала создай его.');
   }
+  if (!settingsSheet) {
+    throw new Error('Не найден лист «' + SETTINGS_CONFIG_SHEET_NAME + '». Сначала создай его.');
+  }
 
   const rules = readRulesConfigSheet_(rulesSheet);
   validateRulesConfig_(rules);
   const fields = readFieldsConfigSheet_(fieldsSheet);
   validateFieldsConfig_(fields, rules);
+  const settings = readSettingsConfigSheet_(settingsSheet);
+  validateSettingsConfig_(settings);
 
   const snapshot = {
     formatVersion: CONFIG_SNAPSHOT_FORMAT_VERSION,
@@ -45,7 +52,8 @@ function publishConfigurationSnapshot() {
     editConfig: {
       fields: fields,
       rules: rules
-    }
+    },
+    settings: settings
   };
 
   const serialized = JSON.stringify(snapshot);
@@ -61,13 +69,15 @@ function publishConfigurationSnapshot() {
   storeConfigurationSnapshot_(serialized);
   spreadsheet.toast(
     'Настройки опубликованы. Полей: ' + Object.keys(fields).length +
-    ', правил: ' + Object.keys(rules).length + '.',
+    ', правил: ' + Object.keys(rules).length +
+    ', общих настроек: ' + Object.keys(settings).length + '.'
     'ДБВv6',
     8
   );
   Logger.log(
     'Опубликована конфигурация. Полей: ' + Object.keys(fields).length +
     ', правил: ' + Object.keys(rules).length +
+    ', общих настроек: ' + Object.keys(settings).length +
     ', размер: ' + byteLength + ' байт, время подготовки: ' + (Date.now() - startedAt) + ' мс.'
   );
 }
@@ -312,6 +322,116 @@ function readRuleConfigText_(row, headerIndexes, header) {
   return value.trim();
 }
 
+
+/** Преобразует лист «Настройки» в объект серверных настроек. */
+function readSettingsConfigSheet_(sheet) {
+  const lastColumn = sheet.getLastColumn();
+  if (lastColumn < SETTINGS_CONFIG_COLUMNS.length) {
+    throw new Error('На листе «Настройки» не хватает столбцов конфигурации.');
+  }
+
+  const headers = sheet.getRange(1, 1, 1, lastColumn).getDisplayValues()[0]
+    .map(function(value) { return String(value || '').trim(); });
+  const headerIndexes = {};
+  headers.forEach(function(header, index) {
+    if (!header) return;
+    if (Object.prototype.hasOwnProperty.call(headerIndexes, header)) {
+      throw new Error('На листе «Настройки» повторяется заголовок столбца «' + header + '».');
+    }
+    headerIndexes[header] = index;
+  });
+
+  const missingHeaders = SETTINGS_CONFIG_COLUMNS.filter(function(header) {
+    return !Object.prototype.hasOwnProperty.call(headerIndexes, header);
+  });
+  const unknownHeaders = headers.filter(function(header) {
+    return header && SETTINGS_CONFIG_COLUMNS.indexOf(header) === -1;
+  });
+  if (missingHeaders.length || unknownHeaders.length) {
+    const details = [];
+    if (missingHeaders.length) details.push('Не найдены столбцы: ' + missingHeaders.join(', '));
+    if (unknownHeaders.length) details.push('Неизвестные столбцы: ' + unknownHeaders.join(', '));
+    throw new Error('Структура листа «Настройки» не соответствует ожидаемой. ' + details.join('. ') + '.');
+  }
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) throw new Error('Лист «Настройки» не содержит настроек.');
+  const rows = sheet.getRange(2, 1, lastRow - 1, lastColumn).getValues();
+  const settings = {};
+
+  rows.forEach(function(row, rowOffset) {
+    const rowNumber = rowOffset + 2;
+    const settingName = readSettingsConfigText_(row, headerIndexes, 'Код настройки');
+    if (!settingName) {
+      const hasOtherValues = row.some(function(value) {
+        return value !== '' && value !== null && value !== false;
+      });
+      if (hasOtherValues) throw new Error('В строке ' + rowNumber + ' листа «Настройки» не указан код настройки.');
+      return;
+    }
+    if (!Object.prototype.hasOwnProperty.call(DOCUMENT_SETTINGS_DEFAULTS, settingName)) {
+      throw new Error('В строке ' + rowNumber + ' листа «Настройки» указан неизвестный код «' + settingName + '».');
+    }
+    if (Object.prototype.hasOwnProperty.call(settings, settingName)) {
+      throw new Error('На листе «Настройки» код «' + settingName + '» указан повторно.');
+    }
+    const value = readSettingsConfigText_(row, headerIndexes, 'Значение');
+    if (!value) throw new Error('У настройки «' + settingName + '» не заполнено значение.');
+    settings[settingName] = value;
+  });
+
+  return settings;
+}
+
+function readSettingsConfigText_(row, headerIndexes, header) {
+  const value = row[headerIndexes[header]];
+  if (value === '' || value === null || value === undefined) return '';
+  if (typeof value !== 'string') {
+    throw new Error('В столбце «' + header + '» листа «Настройки» ожидается текст.');
+  }
+  return value.trim();
+}
+
+/** Проверяет наличие и допустимый формат всех зарегистрированных общих настроек. */
+function validateSettingsConfig_(settings) {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    throw new Error('Не найдена конфигурация из листа «Настройки».');
+  }
+
+  const expectedNames = Object.keys(DOCUMENT_SETTINGS_DEFAULTS);
+  const missingNames = expectedNames.filter(function(name) {
+    return !Object.prototype.hasOwnProperty.call(settings, name);
+  });
+  const unknownNames = Object.keys(settings).filter(function(name) {
+    return !Object.prototype.hasOwnProperty.call(DOCUMENT_SETTINGS_DEFAULTS, name);
+  });
+  if (missingNames.length || unknownNames.length) {
+    const details = [];
+    if (missingNames.length) details.push('Не найдены настройки: ' + missingNames.join(', '));
+    if (unknownNames.length) details.push('Неизвестные коды: ' + unknownNames.join(', '));
+    throw new Error('Лист «Настройки» неполный или содержит неподдерживаемые коды. ' + details.join('. ') + '.');
+  }
+
+  const attachmentsFolderUrl = settings.ATTACHMENTS_FOLDER_URL;
+  if (typeof attachmentsFolderUrl !== 'string' ||
+      !/^https:\/\/drive\.google\.com\/drive\/folders\/[-\w]+(?:[/?#][^\s]*)?$/i.test(attachmentsFolderUrl)) {
+    throw new Error('Настройка ATTACHMENTS_FOLDER_URL должна содержать ссылку на папку Google Drive.');
+  }
+
+  const yandexDiskRoot = settings.YANDEX_DISK_ROOT;
+  if (typeof yandexDiskRoot !== 'string' ||
+      !/^app:\/[^\u0000-\u001f]+$/.test(yandexDiskRoot) ||
+      yandexDiskRoot.split('/').some(function(part) { return part === '..'; })) {
+    throw new Error('Настройка YANDEX_DISK_ROOT должна содержать путь внутри папки приложения Яндекс Диска (app:/...).');
+  }
+
+  const userFolderTemplate = settings.USER_FOLDER_TEMPLATE;
+  if (typeof userFolderTemplate !== 'string' || !userFolderTemplate.trim() ||
+      !/\{[^{}]+\}/.test(userFolderTemplate)) {
+    throw new Error('Настройка USER_FOLDER_TEMPLATE должна содержать шаблон имени папки с маркерами в фигурных скобках.');
+  }
+}
+
 /** Проверяет полноту и корректность каталога правил перед публикацией. */
 function validateRulesConfig_(rules) {
   if (!rules || typeof rules !== 'object' || Array.isArray(rules)) {
@@ -373,12 +493,11 @@ function validateFieldsConfig_(fields, rules) {
 }
 
 /**
- * Возвращает опубликованный editConfig.
- * CacheService проверяется первым. ScriptProperties читается только при промахе.
- * До первой публикации конфигурации функция выдаёт ошибку: сначала нужно
- * создать листы «Поля» и «Правила» и выполнить «Сохранить конфигурации».
+ * Возвращает активный опубликованный снимок.
+ * Сначала проверяется CacheService; при промахе используется ScriptProperties.
+ * Снимки версии 1 сохраняют доступ к полям и правилам до публикации листа «Настройки».
  */
-function getActiveEditConfig_() {
+function getActiveConfigurationSnapshot_() {
   const cache = CacheService.getScriptCache();
   let cached = null;
   try {
@@ -388,7 +507,7 @@ function getActiveEditConfig_() {
   }
   if (cached) {
     try {
-      return parseConfigurationSnapshot_(cached, 'ScriptCache').editConfig;
+      return parseConfigurationSnapshot_(cached, 'ScriptCache');
     } catch (error) {
       Logger.log('Кэш конфигурации повреждён; восстанавливаю из постоянного хранилища: ' + error.message);
       cache.remove(CONFIG_SNAPSHOT_CACHE_KEY);
@@ -398,8 +517,6 @@ function getActiveEditConfig_() {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    // Повторная проверка нужна: другой запрос мог восстановить кэш,
-    // пока этот запрос ожидал блокировку.
     let cachedAfterLock = null;
     try {
       cachedAfterLock = cache.get(CONFIG_SNAPSHOT_CACHE_KEY);
@@ -408,7 +525,7 @@ function getActiveEditConfig_() {
     }
     if (cachedAfterLock) {
       try {
-        return parseConfigurationSnapshot_(cachedAfterLock, 'ScriptCache').editConfig;
+        return parseConfigurationSnapshot_(cachedAfterLock, 'ScriptCache');
       } catch (error) {
         Logger.log('Кэш конфигурации повреждён после блокировки; восстанавливаю из постоянного хранилища: ' + error.message);
         cache.remove(CONFIG_SNAPSHOT_CACHE_KEY);
@@ -418,7 +535,7 @@ function getActiveEditConfig_() {
     const properties = PropertiesService.getScriptProperties();
     const snapshotId = properties.getProperty(CONFIG_SNAPSHOT_ACTIVE_PROPERTY);
     if (!snapshotId) {
-      throw new Error('Конфигурация документов ещё не опубликована. Создайте листы «Поля» и «Правила», затем выполните команду «Сохранить конфигурации».');
+      throw new Error('Конфигурация документов ещё не опубликована. Создайте листы «Поля», «Правила» и «Настройки», затем выполните команду «Сохранить конфигурации».');
     }
 
     const serialized = readConfigurationSnapshotFromProperties_(properties, snapshotId);
@@ -428,10 +545,24 @@ function getActiveEditConfig_() {
     } catch (cacheError) {
       Logger.log('Не удалось восстановить кэш конфигурации; текущий запрос использует PropertiesService: ' + cacheError.message);
     }
-    return snapshot.editConfig;
+    return snapshot;
   } finally {
     lock.releaseLock();
   }
+}
+
+/** Возвращает опубликованные настройки полей и правил. */
+function getActiveEditConfig_() {
+  return getActiveConfigurationSnapshot_().editConfig;
+}
+
+/** Возвращает серверные настройки из опубликованного листа «Настройки». */
+function getActiveSettings_() {
+  const snapshot = getActiveConfigurationSnapshot_();
+  if (!snapshot.settings) {
+    throw new Error('Серверные настройки ещё не опубликованы. Создайте лист «Настройки» функцией createSettingsSheet(), затем выполните команду «Сохранить конфигурации».');
+  }
+  return snapshot.settings;
 }
 
 /** Проверяет JSON и версию сохранённого снимка. */
@@ -444,12 +575,13 @@ function parseConfigurationSnapshot_(serialized, source) {
   }
 
   if (!snapshot ||
-      snapshot.formatVersion !== CONFIG_SNAPSHOT_FORMAT_VERSION ||
+      (snapshot.formatVersion !== 1 && snapshot.formatVersion !== CONFIG_SNAPSHOT_FORMAT_VERSION) ||
       !snapshot.editConfig ||
       !snapshot.editConfig.fields ||
       !snapshot.editConfig.rules ||
       typeof snapshot.editConfig.fields !== 'object' ||
-      typeof snapshot.editConfig.rules !== 'object') {
+      typeof snapshot.editConfig.rules !== 'object' ||
+      (snapshot.formatVersion >= 2 && (!snapshot.settings || typeof snapshot.settings !== 'object' || Array.isArray(snapshot.settings)))) {
     throw new Error('Снимок конфигурации в ' + source + ' имеет неподдерживаемую структуру.');
   }
   return snapshot;

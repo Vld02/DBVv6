@@ -12,7 +12,6 @@ const read = relativePath => fs.readFileSync(path.join(ROOT, relativePath), 'utf
 function createConfigurationContext() {
   const sources = [
     read('google-apps-script/DocumentRules.gs'),
-    read('google-apps-script/ConfigDocuments.gs'),
     read('google-apps-script/ConfigFieldsSetup.gs'),
     read('google-apps-script/ConfigurationSnapshot.gs')
   ].join('\n');
@@ -92,7 +91,11 @@ test('all initial field defaults survive a full sheet round trip without loss', 
         original: INITIAL_FIELDS_CONFIG.fields,
         parsed: fields,
         rules: Object.keys(rules),
-        rulesConfig: rules
+        rulesConfig: rules,
+        settings: Object.keys(DOCUMENT_SETTINGS_DEFAULTS).reduce(function(result, name) {
+          result[name] = DOCUMENT_SETTINGS_DEFAULTS[name].value;
+          return result;
+        }, {})
       });
     })()
   `, context);
@@ -104,13 +107,53 @@ test('all initial field defaults survive a full sheet round trip without loss', 
   assert.ok(actual.rules.includes('SUGGEST_TEXT'));
 
   const snapshotBytes = Buffer.byteLength(JSON.stringify({
-    formatVersion: 1,
-    editConfig: { fields: actual.parsed, rules: actual.rulesConfig }
+    formatVersion: 2,
+    editConfig: { fields: actual.parsed, rules: actual.rulesConfig },
+    settings: actual.settings
   }), 'utf8');
   assert.ok(snapshotBytes < 100 * 1024,
     'the current snapshot must fit in one CacheService value');
   assert.ok(snapshotBytes < 200 * 1024,
     'the current snapshot must fit in the planned ScriptProperties capacity');
+});
+
+test('settings sheet round-trips the three server settings and rejects invalid values', () => {
+  const context = createConfigurationContext();
+  const result = vm.runInContext(`
+    (function() {
+      const canonical = SETTINGS_CONFIG_COLUMNS.slice();
+      const reordered = [canonical[2], canonical[0], canonical[1]];
+      const names = Object.keys(DOCUMENT_SETTINGS_DEFAULTS);
+      const rows = names.map(function(name) {
+        const original = buildSettingsConfigRow_(name, DOCUMENT_SETTINGS_DEFAULTS[name]);
+        const values = {};
+        canonical.forEach(function(header, index) { values[header] = original[index]; });
+        return reordered.map(function(header) { return values[header]; });
+      });
+      const sheet = {
+        getLastColumn: function() { return reordered.length; },
+        getLastRow: function() { return rows.length + 1; },
+        getRange: function(row) {
+          return row === 1
+            ? { getDisplayValues: function() { return [reordered]; } }
+            : { getValues: function() { return rows; } };
+        }
+      };
+      const settings = readSettingsConfigSheet_(sheet);
+      validateSettingsConfig_(settings);
+      const invalid = Object.assign({}, settings, { ATTACHMENTS_FOLDER_URL: 'javascript:alert(1)' });
+      let invalidError = '';
+      try { validateSettingsConfig_(invalid); } catch (error) { invalidError = error.message; }
+      return JSON.stringify({ settings: settings, invalidError: invalidError, columns: canonical });
+    })()
+  `, context);
+
+  const actual = JSON.parse(result);
+  assert.deepEqual(actual.columns, ['Код настройки', 'Значение', 'Описание']);
+  assert.equal(actual.settings.ATTACHMENTS_FOLDER_URL, 'https://drive.google.com/drive/folders/1AyjWNspWbBVswPdrSy0M-JEbvZBzsjq1');
+  assert.equal(actual.settings.YANDEX_DISK_ROOT, 'app:/Пользователи');
+  assert.match(actual.settings.USER_FOLDER_TEMPLATE, /Фамилия Имя Отчество/);
+  assert.match(actual.invalidError, /ATTACHMENTS_FOLDER_URL/);
 });
 
 test('fields parser ignores empty rows but rejects a row without a field title', () => {
@@ -323,7 +366,7 @@ test('production server reads edit fields and rules from the published snapshot'
   const source = read('google-apps-script/Code.gs');
   const snapshot = read('google-apps-script/ConfigurationSnapshot.gs');
   const fieldsSetup = read('google-apps-script/ConfigFieldsSetup.gs');
-  const documentsConfig = read('google-apps-script/ConfigDocuments.gs');
+  const generalConfig = read('google-apps-script/Config.gs');
   const documentRules = read('google-apps-script/DocumentRules.gs');
   const clientRules = read('github/static-shell/edit-rules.js');
   const app = read('github/static-shell/app.js');
@@ -332,12 +375,25 @@ test('production server reads edit fields and rules from the published snapshot'
   const serviceWorker = read('github/static-shell/sw.js');
 
   assert.doesNotMatch(source, /EDIT_CONFIG\.(fields|rules)/);
-  assert.doesNotMatch(documentsConfig, /EDIT_CONFIG|INITIAL_FIELDS_CONFIG/);
+  assert.doesNotMatch(source, /DOCUMENTS_CONFIG/);
+  assert.doesNotMatch(generalConfig, /ATTACHMENTS_FOLDER_URL|YANDEX_DISK_ROOT|USER_FOLDER_TEMPLATE/);
+  assert.ok(!fs.existsSync(path.join(ROOT, 'google-apps-script/ConfigDocuments.gs')));
   assert.match(fieldsSetup, /const INITIAL_FIELDS_CONFIG = Object\.freeze/);
   assert.match(fieldsSetup, /const fields = INITIAL_FIELDS_CONFIG && INITIAL_FIELDS_CONFIG\.fields/);
   assert.doesNotMatch(snapshot, /EDIT_CONFIG/);
   assert.match(snapshot, /if \(!snapshotId\)[\s\S]*?Конфигурация документов ещё не опубликована/);
-  assert.doesNotMatch(documentsConfig, /rules\s*:\s*Object\.freeze/);
+  assert.match(fieldsSetup, /const DOCUMENT_SETTINGS_DEFAULTS = Object\.freeze/);
+  assert.match(fieldsSetup, /function createSettingsSheet\(\)/);
+  assert.match(snapshot, /getSheetByName\(SETTINGS_CONFIG_SHEET_NAME\)/);
+  assert.match(snapshot, /function readSettingsConfigSheet_\(sheet\)/);
+  assert.match(snapshot, /function getActiveSettings_\(\)/);
+  assert.match(source, /getActiveSettings_\(\)\.YANDEX_DISK_ROOT/);
+  assert.match(source, /documentSettings\.ATTACHMENTS_FOLDER_URL/);
+  assert.match(source, /documentSettings\.USER_FOLDER_TEMPLATE/);
+  assert.doesNotMatch(source, /DOCUMENTS_CONFIG/);
+  assert.match(generalConfig, /attachmentObjectUrlLifetimeMs: 60 \* 1000/);
+  assert.match(generalConfig, /documentDraftSaveDebounceMs: 400/);
+  assert.match(generalConfig, /documentSections: Object\.freeze/);
   assert.doesNotMatch(documentRules, /special\s*:|maxOffset\s*:|min\s*:/);
   assert.match(documentRules, /const minimumYear = 1950;/);
   assert.match(documentRules, /const maximumYearOffset = 1;/);
@@ -353,13 +409,14 @@ test('production server reads edit fields and rules from the published snapshot'
   assert.match(fieldsSetup, /function createFieldsSheet\(\)/);
   assert.match(fieldsSetup, /function createRulesSheet\(\)/);
   assert.doesNotMatch(fieldsSetup, /function migrateFieldsConfigSheetToCurrentLayout\(\)/);
-  assert.doesNotMatch(documentsConfig, /LEGACY_DOCUMENT_FIELD_HEADER_MAP|aliases/);
   assert.doesNotMatch(source, /LEGACY_DOCUMENT_FIELD_HEADER_MAP|fieldConfig\.aliases/);
   assert.doesNotMatch(source, /migrateSportRegisterDocumentColumns|ID номер МГФСО \(С\)/);
   assert.match(source, /function validateEditableFieldValue_\([\s\S]*?const editConfig = getActiveEditConfig_\(\);/);
   assert.match(source, /function prepareRowForClient\([\s\S]*?const editConfig = getActiveEditConfig_\(\);/);
   assert.match(snapshot, /getSheetByName\(FIELDS_CONFIG_SHEET_NAME\)/);
   assert.match(snapshot, /getSheetByName\(RULES_CONFIG_SHEET_NAME\)/);
+  assert.match(snapshot, /settings: settings/);
+  assert.match(snapshot, /snapshot\.formatVersion !== 1/);
   assert.match(snapshot, /PropertiesService\.getScriptProperties\(\)/);
   assert.match(snapshot, /CacheService\.getScriptCache\(\)/);
   assert.match(snapshot, /properties\.setProperty\(CONFIG_SNAPSHOT_ACTIVE_PROPERTY, snapshotId\)/);

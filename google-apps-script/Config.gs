@@ -127,11 +127,24 @@ const GENERAL_CLIENT_CONFIG = Object.freeze({
     // Пауза перед закрытием списка подсказок, миллисекунд:
     suggestionBlurDelayMs: 120,
     // Задержка перед возвратом увеличенного изображения справки после ухода курсора, миллисекунд:
-    fieldHelpImageResetDelayMs: 1000
+    fieldHelpImageResetDelayMs: 1000,
+    // Время жизни временной ссылки на открываемое вложение, миллисекунд:
+    attachmentObjectUrlLifetimeMs: 60 * 1000,
+    // Задержка перед сохранением черновика редактирования документов, миллисекунд:
+    documentDraftSaveDebounceMs: 400
   }),
   // Общие ссылки сайта:
   urls: Object.freeze({
     // Сервис определения IP-адреса пользователя:
     ipLookup: 'https://api.ipify.org?format=json'
+  }),
+  // Группы полей карточки документов по маркерам в конце заголовков столбцов:
+  documentSections: Object.freeze({
+    groups: Object.freeze({
+      '(С)': Object.freeze({ id: 'athlete', title: 'Спортсмен' }),
+      '(П)': Object.freeze({ id: 'father', title: 'Отец' }),
+      '(М)': Object.freeze({ id: 'mother', title: 'Мать' }),
+      '(Д)': Object.freeze({ id: 'otherGuardian', title: 'Другой законный представитель' })
+    })
   })
 });

@@ -350,8 +350,8 @@ test('production server reads edit fields and rules from the published snapshot'
   assert.match(bootstrap, /\.\/edit-rules\.js[\s\S]*?\.\/app\.js/);
   assert.ok(serviceWorker.includes("'./edit-rules.js'"));
   assert.match(source, /function getEditConfig\(\)\s*\{\s*return getActiveEditConfig_\(\);/);
-  assert.match(fieldsSetup, /function createFieldsSheetFromCurrentConfig\(\)/);
-  assert.match(fieldsSetup, /function createRulesSheetFromCurrentConfig\(\)/);
+  assert.match(fieldsSetup, /function createFieldsSheet\(\)/);
+  assert.match(fieldsSetup, /function createRulesSheet\(\)/);
   assert.doesNotMatch(fieldsSetup, /function migrateFieldsConfigSheetToCurrentLayout\(\)/);
   assert.doesNotMatch(documentsConfig, /LEGACY_DOCUMENT_FIELD_HEADER_MAP|aliases/);
   assert.doesNotMatch(source, /LEGACY_DOCUMENT_FIELD_HEADER_MAP|fieldConfig\.aliases/);

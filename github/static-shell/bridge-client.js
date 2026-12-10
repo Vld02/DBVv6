@@ -341,13 +341,14 @@
       window.addEventListener('message', state.onMessage);
       state.handshakeTimer = window.setTimeout(() => {
         if (connection !== state || state.ready) return;
+        const frameConnectedToDomAtTimeout = Boolean(state.frame && state.frame.isConnected);
         connection = null;
         window.removeEventListener('message', state.onMessage);
         if (state.frame && state.frame.isConnected) state.frame.remove();
         console.error('[DBV6_BRIDGE] Истекло ожидание сигнала ready от Apps Script.', {
           elapsedMs: Date.now() - state.startedAt,
           frameLoaded: state.frameLoaded,
-          frameConnectedToDom: Boolean(state.frame && state.frame.isConnected),
+          frameConnectedToDomAtTimeout,
           browserOnline: typeof navigator !== 'undefined' ? navigator.onLine : null
         });
         const error = createError(
@@ -376,8 +377,10 @@
         state.rejectReady(createError('Не удалось загрузить iframe Apps Script.', 'NetworkError'));
       }, { once: true });
 
-      frame.src = endpoint.toString();
+      // Сначала подключаем iframe к документу и только затем запускаем навигацию
+      // на Apps Script. Так браузер не начинает загрузку detached-элемента.
       document.body.appendChild(frame);
+      frame.src = endpoint.toString();
     });
   }
 

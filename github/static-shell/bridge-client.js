@@ -319,12 +319,25 @@
       const nonce = makeRequestId();
       endpoint.searchParams.set('bridgeNonce', nonce);
 
+      // В поддерживаемых браузерах загружаем Apps Script без cookies
+      // основного профиля Chrome. Это обход ошибки маршрутизации Google
+      // при нескольких авторизованных аккаунтах.
+      const credentiallessSupported = 'credentialless' in frame;
+      if (credentiallessSupported) {
+        frame.credentialless = true;
+      }
+      console.info('[DBV6_BRIDGE] Режим credentialless для iframe Apps Script.', {
+        supported: credentiallessSupported,
+        enabled: credentiallessSupported && frame.credentialless === true
+      });
+
       const state = {
         frame,
         nonce,
         source: null,
         ready: false,
         frameLoaded: false,
+        credentialless: credentiallessSupported && frame.credentialless === true,
         startedAt: Date.now(),
         origin: '',
         handshakeTimer: 0,

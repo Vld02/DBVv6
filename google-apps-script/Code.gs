@@ -208,7 +208,7 @@ function getLogSheet() {
 
   if (sheet.getLastRow() === 0) {
     const headerRange = sheet.getRange(1, 1, 1, LOG_COLUMNS.length);
-    headerRange.setNumberFormat('@').setValues([LOG_COLUMNS]);
+    headerRange.setValues([LOG_COLUMNS]);
     setLogRowWrapping_(headerRange);
   } else {
     const width = Math.max(sheet.getLastColumn(), LOG_COLUMNS.length);
@@ -216,7 +216,6 @@ function getLogSheet() {
     const needsHeaderUpdate = LOG_COLUMNS.some((title, index) => currentHeader[index] !== title);
     if (needsHeaderUpdate) {
       sheet.getRange(1, 1, 1, LOG_COLUMNS.length)
-        .setNumberFormat('@')
         .setValues([LOG_COLUMNS]);
     }
   }
@@ -327,7 +326,7 @@ function setLogSingleValueIfBlank_(sheet, rowIndex, columnName, value) {
   const cell = sheet.getRange(rowIndex, columnIndex + 1);
   if (normalizeLogSingleValue_(cell.getValue())) return;
 
-  cell.setNumberFormat('@').setValue(normalized).setWrap(false);
+  cell.setValue(normalized).setWrap(false);
 }
 
 /**
@@ -457,7 +456,7 @@ function appendSessionLogRow_(sheet, payload = {}, addInitialEvent = true, event
       ? normalizeLogFirstSingleValue_(values[columnIndex])
       : normalizeLogSingleValue_(values[columnIndex]);
   });
-  range.setNumberFormat('@').setValues([values]);
+  range.setValues([values]);
   setLogRowWrapping_(range);
 
   if (sessionId) {

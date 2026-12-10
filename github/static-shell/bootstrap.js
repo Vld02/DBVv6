@@ -322,6 +322,7 @@
   }
 
   let bridgeConnectionPromise = null;
+  let bridgeConnectionAttempt = 0;
   let reconnectTimer = 0;
   let reconnectDelayMs = 2000;
   const MAX_RECONNECT_DELAY_MS = 30000;
@@ -361,13 +362,16 @@
     if (!APPS_SCRIPT_URL) return false;
     if (bridgeConnectionPromise) return bridgeConnectionPromise;
 
+    const attemptNumber = ++bridgeConnectionAttempt;
     const attempt = (async () => {
+      let stage = 'загрузка клиентского адаптера';
       try {
         await loadBridgeClient();
         if (!window.DBV6Bridge) {
           throw new Error('Клиентский адаптер серверного моста не инициализировался.');
         }
 
+        stage = 'установка iframe-соединения с Apps Script';
         await window.DBV6Bridge.connect(APPS_SCRIPT_URL);
         resetReconnectSchedule();
         removeConnectionError();
@@ -375,6 +379,15 @@
         window.dispatchEvent(new CustomEvent('dbv6:bridge-connected'));
         return true;
       } catch (error) {
+        console.error('[DBV6_BRIDGE] Не удалось установить соединение с Apps Script.', {
+          attempt: attemptNumber,
+          stage,
+          errorName: error && error.name ? String(error.name) : 'Error',
+          errorMessage: error && error.message ? String(error.message) : String(error || 'Неизвестная ошибка'),
+          browserOnline: navigator.onLine,
+          timestamp: new Date().toISOString(),
+          error
+        });
         if (!window.DBV6Bridge) installUnavailableGoogleScriptRun();
         showConnectionError();
         scheduleReconnect();

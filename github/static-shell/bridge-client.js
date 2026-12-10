@@ -227,6 +227,11 @@
       state.ready = true;
       state.origin = event.origin;
       window.clearTimeout(state.handshakeTimer);
+      console.info('[DBV6_BRIDGE] Получен сигнал ready от Apps Script.', {
+        elapsedMs: Date.now() - state.startedAt,
+        frameLoaded: state.frameLoaded,
+        origin: event.origin
+      });
       state.resolveReady();
       window.dispatchEvent(new CustomEvent('dbv6:bridge-connected'));
       dispatchQueue();
@@ -319,6 +324,8 @@
         nonce,
         source: null,
         ready: false,
+        frameLoaded: false,
+        startedAt: Date.now(),
         origin: '',
         handshakeTimer: 0,
         onMessage: null,
@@ -337,16 +344,34 @@
         connection = null;
         window.removeEventListener('message', state.onMessage);
         if (state.frame && state.frame.isConnected) state.frame.remove();
+        console.error('[DBV6_BRIDGE] Истекло ожидание сигнала ready от Apps Script.', {
+          elapsedMs: Date.now() - state.startedAt,
+          frameLoaded: state.frameLoaded,
+          frameConnectedToDom: Boolean(state.frame && state.frame.isConnected),
+          browserOnline: navigator.onLine
+        });
         const error = createError(
-          'Не удалось установить iframe bridge за 20 секунд. Проверьте, что в тестовом Apps Script добавлен LocalShellBridge.html и опубликована новая версия.',
+          'Не удалось установить iframe bridge за 20 секунд. Проверьте загрузку LocalShellBridge.html и ответ Apps Script.',
           'TimeoutError'
         );
         state.rejectReady(error);
         failAllPending('iframe bridge не установил соединение за 20 секунд');
       }, 20000);
 
+      frame.addEventListener('load', () => {
+        if (connection !== state) return;
+        state.frameLoaded = true;
+        console.info('[DBV6_BRIDGE] iframe Apps Script загрузился; ожидается сигнал ready.', {
+          elapsedMs: Date.now() - state.startedAt
+        });
+      }, { once: true });
+
       frame.addEventListener('error', () => {
         if (connection !== state) return;
+        console.error('[DBV6_BRIDGE] Браузер сообщил об ошибке загрузки iframe Apps Script.', {
+          elapsedMs: Date.now() - state.startedAt,
+          browserOnline: navigator.onLine
+        });
         disconnect('браузер не смог загрузить iframe Apps Script');
         state.rejectReady(createError('Не удалось загрузить iframe Apps Script.', 'NetworkError'));
       }, { once: true });

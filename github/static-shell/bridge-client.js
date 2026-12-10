@@ -348,7 +348,7 @@
           elapsedMs: Date.now() - state.startedAt,
           frameLoaded: state.frameLoaded,
           frameConnectedToDom: Boolean(state.frame && state.frame.isConnected),
-          browserOnline: navigator.onLine
+          browserOnline: typeof navigator !== 'undefined' ? navigator.onLine : null
         });
         const error = createError(
           'Не удалось установить iframe bridge за 20 секунд. Проверьте загрузку LocalShellBridge.html и ответ Apps Script.',

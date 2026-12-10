@@ -451,8 +451,7 @@
       return;
     }
 
-    // Обновление публичного снимка не блокирует интерфейс и не требуется для офлайн-запуска.
-    refreshPublicConfigCache();
+    // Публичные настройки обновляются после успешного подключения в connectToAppsScript().
     registerConnectionRecovery();
 
     try {

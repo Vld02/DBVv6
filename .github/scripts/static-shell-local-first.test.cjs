@@ -823,7 +823,7 @@ test('service worker caches only the exact static shell files', async () => {
   const env = createServiceWorkerEnvironment();
   await env.install();
 
-  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv6-static-shell-v6']);
+  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv6-static-shell-v7']);
   assert.deepEqual(Array.from(env.cachedAssets), [
     './index.html',
     './client-config.js',

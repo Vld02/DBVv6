@@ -882,14 +882,6 @@ function logSectionVisit(sessionId, section, eventId = '') {
   return logUserAction(sessionId, `Перешёл в раздел ${sectionName}`, eventId);
 }
 
-/**
- * Совместимый ответ на запрос версии протокола от ранее загруженных клиентов.
- * Текущая статическая оболочка больше не выполняет предварительную проверку.
- */
-function getJournalProtocolVersion() {
-  return { version: 3 };
-}
-
 function logFillFormClick(sessionId) {
   logUserAction(sessionId, 'Нажал: Заполнить форму');
 }

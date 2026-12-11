@@ -426,7 +426,12 @@ test('server journal stores event IDs permanently and returns explicit acknowled
   assert.match(source,/range\.setRichTextValues\(\[richTextValues\]\)/);
   assert.match(source,/function createLogWriteAck_\(eventId, duplicate = false\)/);
   assert.match(source,/function logPageOpen\(payload = \{\}, sessionId = '', addInitialEvent = true, eventId = ''\)/);
-  assert.match(source,/function getJournalProtocolVersion\(clientDiagnostics = \{\}\)[\s\S]*?DBV6_JOURNAL_PROTOCOL_CHECK[\s\S]*?return \{ version: 3 \}/);
+  assert.match(source,/function getJournalProtocolVersion\(clientDiagnostics = \{\}\)[\s\S]*?saveJournalProtocolDiagnostic_\(diagnostic\)[\s\S]*?return \{ version: 3 \}/);
+  assert.match(source,/function saveJournalProtocolDiagnostic_\(diagnostic\)[\s\S]*?PropertiesService\.getScriptProperties\(\)/);
+  assert.match(source,/function getLastJournalProtocolDiagnostics_\(\)[\s\S]*?PropertiesService\.getScriptProperties\(\)/);
+  const menuSource = read('google-apps-script/Menu.gs');
+  assert.match(menuSource,/Показать диагностику связи/);
+  assert.match(menuSource,/function showLastJournalProtocolDiagnostics\(\)/);
   assert.match(appSource,/function buildLogProtocolDiagnostics\(\)/);
   assert.match(appSource,/getJournalProtocolVersion\(buildLogProtocolDiagnostics\(\)\)/);
   assert.match(source,/function logOperation\(payload = \{\}, eventId = ''\)/);

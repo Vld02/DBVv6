@@ -286,15 +286,12 @@ test('journal outbox persists events across reload and removes them only after a
 
   const declarations = [
     "const LOG_OUTBOX_PREFIX = 'dbv6_log_outbox:';",
-    'const LOG_SERVER_PROTOCOL_VERSION = 3;',
     'let logOutboxDrainRunning = false;',
     'let logOutboxDrainRequested = false;',
     'let logOutboxDrainForceRequested = false;',
     'let logOutboxRetryTimer = null;',
     'let logOutboxLastCreatedAt = 0;',
-    'const logOutboxWaiters = new Map();',
-    'let logServerProtocolReady = false;',
-    'let logProtocolCheckPromise = null;'
+    'const logOutboxWaiters = new Map();'
   ].join('\n');
   const functions = [
     'isRetryableLogError',
@@ -303,13 +300,11 @@ test('journal outbox persists events across reload and removes them only after a
     'getLogOutboxEntries',
     'persistLogOutboxEntry',
     'removeLogOutboxEntry',
-    'ensureLogServerProtocol',
     'sendLogRequestOnce',
     'drainLogOutbox'
   ].map(extractFunction);
   const program = [
     declarations,
-    'function buildLogProtocolDiagnostics() { return { instanceId: "test-instance" }; }',
     ...functions,
     '({ persistLogOutboxEntry, getLogOutboxEntries, drainLogOutbox })'
   ].join('\n');
@@ -323,7 +318,7 @@ test('journal outbox persists events across reload and removes them only after a
     removeItem(key) { stored.delete(String(key)); }
   };
 
-  const makeContext = ({ protocolError = null, replies = [] } = {}) => {
+  const makeContext = ({ replies = [] } = {}) => {
     const calls = [];
     let replyIndex = 0;
     const runner = {
@@ -331,10 +326,6 @@ test('journal outbox persists events across reload and removes them only after a
       failure: null,
       withSuccessHandler(callback) { this.success = callback; return this; },
       withFailureHandler(callback) { this.failure = callback; return this; },
-      getJournalProtocolVersion() {
-        if (protocolError) this.failure(protocolError);
-        else this.success({version:3});
-      },
       logUserAction(...args) {
         calls.push(args);
         const reply = replies[Math.min(replyIndex,replies.length - 1)];
@@ -371,22 +362,24 @@ test('journal outbox persists events across reload and removes them only after a
     nextAttemptAt:0
   };
 
-  // Simulate an older Apps Script that does not expose protocol v2.
-  const oldServer = makeContext({
-    protocolError:new Error('Серверный метод не разрешён для статической оболочки.')
-  });
-  oldServer.api.persistLogOutboxEntry(event);
-  await oldServer.api.drainLogOutbox(true);
-  assert.equal(oldServer.calls.length,0,'journal events must not be sent to the old server');
-  assert.equal(oldServer.api.getLogOutboxEntries().length,1,'the pending event must remain on the device');
+  // Journal writes start directly; no separate protocol request is required.
+  const directServer = makeContext({replies:[
+    {ok:true,eventId:'stable-event-1'}
+  ]});
+  directServer.api.persistLogOutboxEntry(event);
+  await directServer.api.drainLogOutbox(true);
+  assert.equal(directServer.calls.length,1,'the journal event must be sent without a protocol preflight');
+  assert.deepEqual(Array.from(directServer.calls[0]),['session-1','Нажал: Тест','stable-event-1']);
+  assert.equal(directServer.api.getLogOutboxEntries().length,0,'the event is removed after its matching acknowledgement');
 
-  // A page reload creates a new JS context but sees the same localStorage entry.
+  // A page reload creates a new JS context and sees the same localStorage entry.
   // An ambiguous/missing server reply must leave it queued with the same ID.
   const newServer = makeContext({replies:[
     undefined,
     {ok:true,eventId:'another-event'},
     {ok:true,eventId:'stable-event-1'}
   ]});
+  newServer.api.persistLogOutboxEntry(event);
   await newServer.api.drainLogOutbox(true);
   assert.equal(newServer.calls.length,1);
   assert.deepEqual(Array.from(newServer.calls[0]),['session-1','Нажал: Тест','stable-event-1']);
@@ -426,14 +419,11 @@ test('server journal stores event IDs permanently and returns explicit acknowled
   assert.match(source,/range\.setRichTextValues\(\[richTextValues\]\)/);
   assert.match(source,/function createLogWriteAck_\(eventId, duplicate = false\)/);
   assert.match(source,/function logPageOpen\(payload = \{\}, sessionId = '', addInitialEvent = true, eventId = ''\)/);
-  assert.match(source,/function getJournalProtocolVersion\(clientDiagnostics = \{\}\)[\s\S]*?saveJournalProtocolDiagnostic_\(diagnostic\)[\s\S]*?return \{ version: 3 \}/);
-  assert.match(source,/function saveJournalProtocolDiagnostic_\(diagnostic\)[\s\S]*?PropertiesService\.getScriptProperties\(\)/);
-  assert.match(source,/function getLastJournalProtocolDiagnostics_\(\)[\s\S]*?PropertiesService\.getScriptProperties\(\)/);
+  assert.match(source,/function getJournalProtocolVersion\(\)\s*\{\s*return \{ version: 3 \};\s*\}/);
+  assert.doesNotMatch(source,/JOURNAL_PROTOCOL_DIAGNOSTICS_PREFIX_|saveJournalProtocolDiagnostic_|getLastJournalProtocolDiagnostics_/);
   const menuSource = read('google-apps-script/Menu.gs');
-  assert.match(menuSource,/Показать диагностику связи/);
-  assert.match(menuSource,/function showLastJournalProtocolDiagnostics\(\)/);
-  assert.match(appSource,/function buildLogProtocolDiagnostics\(\)/);
-  assert.match(appSource,/getJournalProtocolVersion\(buildLogProtocolDiagnostics\(\)\)/);
+  assert.doesNotMatch(menuSource,/Показать диагностику связи|showLastJournalProtocolDiagnostics/);
+  assert.doesNotMatch(appSource,/getJournalProtocolVersion|buildLogProtocolDiagnostics|ensureLogServerProtocol/);
   assert.match(source,/function logOperation\(payload = \{\}, eventId = ''\)/);
   assert.match(source,/function upsertLogOperationInRow_\(sheet, rowIndex, payload = \{\}, requestEventId = ''\)/);
   assert.match(source,/formatClientLogDateTime_\(payload\.occurredAt\)/);

@@ -1631,6 +1631,65 @@
   let logServerProtocolReady = false;
   let logProtocolCheckPromise = null;
 
+  // Диагностический ID создаётся один раз на экземпляр страницы и не меняется
+  // при повторных проверках протокола. Он не содержит данных пользователя.
+  const LOG_PROTOCOL_INSTANCE_ID = (() => {
+    try {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        return window.crypto.randomUUID();
+      }
+    } catch (_error) {}
+    return 'dbv6_' + Date.now().toString(36) + '_' +
+      Math.random().toString(36).slice(2, 12);
+  })();
+  const LOG_PROTOCOL_PAGE_STARTED_AT = new Date().toISOString();
+
+  function buildLogProtocolDiagnostics() {
+    const userAgent = String(navigator.userAgent || '').toLowerCase();
+    let browser = 'Other';
+    if (userAgent.includes('yabrowser')) browser = 'Yandex';
+    else if (userAgent.includes('edg/')) browser = 'Edge';
+    else if (userAgent.includes('opr/') || userAgent.includes('opera')) browser = 'Opera';
+    else if (userAgent.includes('firefox') || userAgent.includes('fxios')) browser = 'Firefox';
+    else if (userAgent.includes('crios') || userAgent.includes('chrome') || userAgent.includes('chromium')) browser = 'Chrome';
+    else if (userAgent.includes('safari')) browser = 'Safari';
+
+    const platformHint = String(
+      navigator.userAgentData && navigator.userAgentData.platform ||
+      navigator.platform ||
+      ''
+    ).toLowerCase() + ' ' + userAgent;
+    let platform = 'Unknown';
+    if (platformHint.includes('android')) platform = 'Android';
+    else if (/iphone|ipad|ipod|ios/.test(platformHint)) platform = 'iOS';
+    else if (platformHint.includes('windows')) platform = 'Windows';
+    else if (platformHint.includes('mac')) platform = 'macOS';
+    else if (platformHint.includes('cros')) platform = 'ChromeOS';
+    else if (platformHint.includes('linux')) platform = 'Linux';
+
+    let focused = false;
+    try {
+      focused = document.hasFocus();
+    } catch (_error) {}
+
+    return {
+      instanceId: LOG_PROTOCOL_INSTANCE_ID,
+      pageStartedAt: LOG_PROTOCOL_PAGE_STARTED_AT,
+      requestAt: new Date().toISOString(),
+      browser,
+      platform,
+      mobile: Boolean(
+        navigator.userAgentData && navigator.userAgentData.mobile ||
+        /android|iphone|ipad|ipod|mobile/.test(userAgent)
+      ),
+      visibilityState: ['visible', 'hidden', 'prerender'].includes(document.visibilityState)
+        ? document.visibilityState
+        : 'unknown',
+      focused,
+      online: navigator.onLine === true
+    };
+  }
+
   function isRetryableLogError(error) {
     const message = String(error && error.message || error || '');
     if (/LOG_PROTOCOL_NOT_READY|серверный метод не разрешён|journal protocol/i.test(message)) return false;
@@ -1692,7 +1751,7 @@
       google.script.run
         .withSuccessHandler(resolve)
         .withFailureHandler(reject)
-        .getJournalProtocolVersion();
+        .getJournalProtocolVersion(buildLogProtocolDiagnostics());
     }).then(response => {
       if (!response || Number(response.version) !== LOG_SERVER_PROTOCOL_VERSION) {
         throw new Error('LOG_PROTOCOL_NOT_READY: серверный журнал ещё не обновлён.');

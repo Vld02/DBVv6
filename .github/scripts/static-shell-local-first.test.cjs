@@ -425,7 +425,9 @@ test('server journal stores event IDs permanently and returns explicit acknowled
   assert.match(source,/range\.setRichTextValues\(\[richTextValues\]\)/);
   assert.match(source,/function createLogWriteAck_\(eventId, duplicate = false\)/);
   assert.match(source,/function logPageOpen\(payload = \{\}, sessionId = '', addInitialEvent = true, eventId = ''\)/);
-  assert.match(source,/function getJournalProtocolVersion\(\)[\s\S]*?return \{ version: 3 \}/);
+  assert.match(source,/function getJournalProtocolVersion\(clientDiagnostics = \{\}\)[\s\S]*?DBV6_JOURNAL_PROTOCOL_CHECK[\s\S]*?return \{ version: 3 \}/);
+  assert.match(appSource,/function buildLogProtocolDiagnostics\(\)/);
+  assert.match(appSource,/getJournalProtocolVersion\(buildLogProtocolDiagnostics\(\)\)/);
   assert.match(source,/function logOperation\(payload = \{\}, eventId = ''\)/);
   assert.match(source,/function upsertLogOperationInRow_\(sheet, rowIndex, payload = \{\}, requestEventId = ''\)/);
   assert.match(source,/formatClientLogDateTime_\(payload\.occurredAt\)/);
@@ -459,7 +461,7 @@ test('server journal stores event IDs permanently and returns explicit acknowled
       name + ' must return a protocol acknowledgement when sessionId is empty');
   }
 
-  assert.match(serverBridge,/getJournalProtocolVersion:\s*\(runner\)\s*=>\s*runner\.getJournalProtocolVersion\(\)/);
+  assert.match(serverBridge,/getJournalProtocolVersion:\s*\(runner, args\)\s*=>\s*runner\.getJournalProtocolVersion\(\.\.\.args\)/);
   assert.match(serverBridge,/logOperation:\s*\(runner, args\)\s*=>\s*runner\.logOperation\(\.\.\.args\)/);
   assert.match(clientBridge,/'logOperation'/);
   assert.match(clientBridge,/'getJournalProtocolVersion'/);

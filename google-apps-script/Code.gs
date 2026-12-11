@@ -882,8 +882,52 @@ function logSectionVisit(sessionId, section, eventId = '') {
   return logUserAction(sessionId, `Перешёл в раздел ${sectionName}`, eventId);
 }
 
-/** Версия протокола нужна клиенту, чтобы не отправлять очередь старому серверу. */
-function getJournalProtocolVersion() {
+/**
+ * Возвращает версию протокола журнала и пишет безопасные сведения об источнике
+ * запроса в журнал выполнения Apps Script. Диагностика не содержит учётных данных,
+ * IP-адреса, ФИО, cookies или полного User-Agent.
+ * @param {Object} clientDiagnostics Диагностические сведения от экземпляра страницы.
+ */
+function getJournalProtocolVersion(clientDiagnostics = {}) {
+  const source = clientDiagnostics && typeof clientDiagnostics === 'object'
+    ? clientDiagnostics
+    : {};
+  const safeText = (value, maxLength = 64) =>
+    String(value == null ? '' : value)
+      .replace(/[^A-Za-z0-9_.:/ -]/g, '')
+      .slice(0, maxLength);
+
+  const allowedBrowsers = new Set([
+    'Chrome', 'Edge', 'Firefox', 'Safari', 'Opera', 'Yandex', 'Other'
+  ]);
+  const allowedPlatforms = new Set([
+    'Android', 'iOS', 'Windows', 'macOS', 'Linux', 'ChromeOS', 'Unknown'
+  ]);
+  const allowedVisibility = new Set([
+    'visible', 'hidden', 'prerender', 'unknown'
+  ]);
+
+  const requestedBrowser = safeText(source.browser, 16);
+  const requestedPlatform = safeText(source.platform, 16);
+  const requestedVisibility = safeText(source.visibilityState, 16);
+  const diagnostic = {
+    instanceId: /^[A-Za-z0-9_-]{1,80}$/.test(String(source.instanceId || ''))
+      ? String(source.instanceId)
+      : 'missing',
+    pageStartedAt: safeText(source.pageStartedAt, 40),
+    requestAt: safeText(source.requestAt, 40),
+    browser: allowedBrowsers.has(requestedBrowser) ? requestedBrowser : 'Other',
+    platform: allowedPlatforms.has(requestedPlatform) ? requestedPlatform : 'Unknown',
+    mobile: source.mobile === true,
+    visibilityState: allowedVisibility.has(requestedVisibility)
+      ? requestedVisibility
+      : 'unknown',
+    focused: source.focused === true,
+    online: source.online === true,
+    receivedAt: new Date().toISOString()
+  };
+
+  console.log('[DBV6_JOURNAL_PROTOCOL_CHECK] ' + JSON.stringify(diagnostic));
   return { version: 3 };
 }
 

@@ -419,7 +419,7 @@ test('server journal stores event IDs permanently and returns explicit acknowled
   assert.match(source,/range\.setRichTextValues\(\[richTextValues\]\)/);
   assert.match(source,/function createLogWriteAck_\(eventId, duplicate = false\)/);
   assert.match(source,/function logPageOpen\(payload = \{\}, sessionId = '', addInitialEvent = true, eventId = ''\)/);
-  assert.match(source,/function getJournalProtocolVersion\(\)\s*\{\s*return \{ version: 3 \};\s*\}/);
+  assert.doesNotMatch(source,/function getJournalProtocolVersion/);
   assert.doesNotMatch(source,/JOURNAL_PROTOCOL_DIAGNOSTICS_PREFIX_|saveJournalProtocolDiagnostic_|getLastJournalProtocolDiagnostics_/);
   const menuSource = read('google-apps-script/Menu.gs');
   assert.doesNotMatch(menuSource,/Показать диагностику связи|showLastJournalProtocolDiagnostics/);
@@ -459,10 +459,10 @@ test('server journal stores event IDs permanently and returns explicit acknowled
       name + ' must return a protocol acknowledgement when sessionId is empty');
   }
 
-  assert.match(serverBridge,/getJournalProtocolVersion:\s*\(runner, args\)\s*=>\s*runner\.getJournalProtocolVersion\(\.\.\.args\)/);
+  assert.doesNotMatch(serverBridge,/getJournalProtocolVersion/);
   assert.match(serverBridge,/logOperation:\s*\(runner, args\)\s*=>\s*runner\.logOperation\(\.\.\.args\)/);
   assert.match(clientBridge,/'logOperation'/);
-  assert.match(clientBridge,/'getJournalProtocolVersion'/);
+  assert.doesNotMatch(clientBridge,/'getJournalProtocolVersion'/);
   assert.match(clientBridge,/dbv6:bridge-connected/);
 });
 

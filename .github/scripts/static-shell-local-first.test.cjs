@@ -424,6 +424,9 @@ test('server journal stores event IDs permanently and returns explicit acknowled
   const menuSource = read('google-apps-script/Menu.gs');
   assert.doesNotMatch(menuSource,/Показать диагностику связи|showLastJournalProtocolDiagnostics/);
   assert.doesNotMatch(appSource,/getJournalProtocolVersion|buildLogProtocolDiagnostics|ensureLogServerProtocol/);
+  assert.doesNotMatch(serverBridge,/getJournalProtocolVersion/);
+  assert.doesNotMatch(clientBridge,/getJournalProtocolVersion/);
+  assert.doesNotMatch(source,/function getJournalProtocolVersion/);
   assert.match(source,/function logOperation\(payload = \{\}, eventId = ''\)/);
   assert.match(source,/function upsertLogOperationInRow_\(sheet, rowIndex, payload = \{\}, requestEventId = ''\)/);
   assert.match(source,/formatClientLogDateTime_\(payload\.occurredAt\)/);
@@ -442,7 +445,6 @@ test('server journal stores event IDs permanently and returns explicit acknowled
 
   assert.match(appSource,/logUserActionClient\('Открыл сайт', LOG_SESSION_ID\)/,
     'site opening must be queued immediately by the static shell');
-  assert.match(appSource,/const LOG_SERVER_PROTOCOL_VERSION = 3;/);
   assert.match(appSource,/enqueueLog\('logOperation', \[payload\], false, eventId\)/);
   assert.match(appSource,/result\.ok === true && result\.eventId === entry\.eventId/,
     'client must accept only the acknowledgement for the exact eventId');

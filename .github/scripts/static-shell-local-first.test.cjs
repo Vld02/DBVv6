@@ -309,6 +309,7 @@ test('journal outbox persists events across reload and removes them only after a
   ].map(extractFunction);
   const program = [
     declarations,
+    'function buildLogProtocolDiagnostics() { return { instanceId: "test-instance" }; }',
     ...functions,
     '({ persistLogOutboxEntry, getLogOutboxEntries, drainLogOutbox })'
   ].join('\n');

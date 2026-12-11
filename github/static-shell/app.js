@@ -1660,7 +1660,7 @@
 
   function resumeLogOutboxDrain() {
     logOutboxBlockedEventId = '';
-    drainLogOutbox(true);
+    return drainLogOutbox(true);
   }
 
   function scheduleLogOutboxDrain(delayMs) {

@@ -8,7 +8,6 @@
   const ALLOWED_METHODS = new Set([
     'checkLogin',
     'loadAthleteDirectoryForClient',
-    'getJournalProtocolVersion',
     'logOperation',
     'logPageOpen',
     'logAuthAttempt',
@@ -29,7 +28,6 @@
   const METHOD_TIMEOUTS = Object.freeze({
     checkLogin: 60000,
     loadAthleteDirectoryForClient: 90000,
-    getJournalProtocolVersion: 10000,
     logOperation: 45000,
     getDocumentAttachmentContent: 90000,
     uploadDocumentAttachment: 180000,

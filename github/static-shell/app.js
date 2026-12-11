@@ -1659,6 +1659,7 @@
   }
 
   function resumeLogOutboxDrain() {
+    pauseLogOutboxDrain();
     logOutboxBlockedEventId = '';
     return drainLogOutbox(true);
   }

@@ -21,8 +21,6 @@ function onOpen() {
     .addItem('Удалить все примечания (Результат)', 'clearNotesWithPassword')
     .addSeparator()
     .addItem('Сохранить конфигурации', 'publishConfigurationSnapshot')
-    .addSeparator()
-    .addItem('Показать диагностику связи', 'showLastJournalProtocolDiagnostics')
     .addToUi();
 }
 
@@ -220,43 +218,4 @@ function clearAllNotesOnRezultat() {
 
   sheet.getRange(1, 1, lastRow, lastCol).clearNote();
   Logger.log('Все примечания на листе "Результат" удалены');
-}
-
-
-/**
- * Показывает последние проверки связи со статической оболочкой.
- * Данные читаются из Script Properties, а не из журнала выполнения.
- */
-function showLastJournalProtocolDiagnostics() {
-  const ui = SpreadsheetApp.getUi();
-  const records = getLastJournalProtocolDiagnostics_();
-
-  if (!records.length) {
-    ui.alert(
-      'Диагностика связи',
-      'Сохранённых проверок пока нет. Откройте веб-приложение и повторите просмотр.',
-      ui.ButtonSet.OK
-    );
-    return;
-  }
-
-  const message = records.map(record => {
-    const device = [record.browser, record.platform, record.mobile ? 'мобильное' : 'настольное']
-      .filter(Boolean).join(' / ');
-    const state = [
-      'страница: ' + (record.visibilityState || 'неизвестно'),
-      'фокус: ' + (record.focused ? 'да' : 'нет'),
-      'сеть: ' + (record.online ? 'да' : 'нет')
-    ].join('; ');
-
-    return [
-      '#' + record.sequence + ' — ' + (record.receivedAt || 'время не указано'),
-      'ID клиента: ' + (record.instanceId || 'нет'),
-      'Устройство: ' + (device || 'неизвестно'),
-      'Открытие страницы: ' + (record.pageStartedAt || 'не указано'),
-      'Состояние: ' + state
-    ].join('\n');
-  }).join('\n\n');
-
-  ui.alert('Последние проверки связи (сначала новые)', message, ui.ButtonSet.OK);
 }

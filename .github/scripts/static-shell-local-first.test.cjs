@@ -291,11 +291,15 @@ test('journal outbox persists events across reload and removes them only after a
     'let logOutboxDrainForceRequested = false;',
     'let logOutboxRetryTimer = null;',
     'let logOutboxLastCreatedAt = 0;',
+    "let logOutboxBlockedEventId = '';",
     'const logOutboxWaiters = new Map();'
   ].join('\n');
   const functions = [
+    'isLogOutboxTransportReady',
     'isRetryableLogError',
     'calculateLogRetryDelay',
+    'pauseLogOutboxDrain',
+    'resumeLogOutboxDrain',
     'scheduleLogOutboxDrain',
     'getLogOutboxEntries',
     'persistLogOutboxEntry',
@@ -306,7 +310,7 @@ test('journal outbox persists events across reload and removes them only after a
   const program = [
     declarations,
     ...functions,
-    '({ persistLogOutboxEntry, getLogOutboxEntries, drainLogOutbox })'
+    '({ persistLogOutboxEntry, getLogOutboxEntries, drainLogOutbox, resumeLogOutboxDrain, calculateLogRetryDelay })'
   ].join('\n');
 
   const stored = new Map();
@@ -318,7 +322,13 @@ test('journal outbox persists events across reload and removes them only after a
     removeItem(key) { stored.delete(String(key)); }
   };
 
-  const makeContext = ({ replies = [] } = {}) => {
+  const makeContext = ({
+    replies = [],
+    failures = [],
+    visibilityState = 'visible',
+    online = true,
+    bridgeConnected = true
+  } = {}) => {
     const calls = [];
     let replyIndex = 0;
     const runner = {
@@ -328,20 +338,28 @@ test('journal outbox persists events across reload and removes them only after a
       withFailureHandler(callback) { this.failure = callback; return this; },
       logUserAction(...args) {
         calls.push(args);
+        const failure = failures[Math.min(replyIndex,failures.length - 1)];
         const reply = replies[Math.min(replyIndex,replies.length - 1)];
         replyIndex += 1;
-        this.success(reply);
+        if (failure) this.failure(new Error(failure));
+        else this.success(reply);
       }
     };
     const timers = [];
     const diagnostics = [];
+    const document = { visibilityState };
+    const navigator = { onLine: online };
+    const window = {
+      setTimeout(callback,delay) { timers.push({callback,delay}); return timers.length; },
+      clearTimeout() {},
+      DBV6Bridge: { isConnected: () => bridgeConnected }
+    };
     const sandbox = {
       localStorage,
       google: {script:{run:runner}},
-      window: {
-        setTimeout(callback,delay) { timers.push({callback,delay}); return timers.length; },
-        clearTimeout() {}
-      },
+      window,
+      document,
+      navigator,
       console: {
         warn(){},
         error(){},
@@ -350,7 +368,7 @@ test('journal outbox persists events across reload and removes them only after a
       Promise,Map,Date,Math,JSON,String,Number,Object,Error
     };
     const api = vm.runInNewContext(program,sandbox);
-    return {api,calls,timers,diagnostics};
+    return {api,calls,timers,diagnostics,document,navigator,window};
   };
 
   const event = {
@@ -371,6 +389,47 @@ test('journal outbox persists events across reload and removes them only after a
   assert.equal(directServer.calls.length,1,'the journal event must be sent without a protocol preflight');
   assert.deepEqual(Array.from(directServer.calls[0]),['session-1','Нажал: Тест','stable-event-1']);
   assert.equal(directServer.api.getLogOutboxEntries().length,0,'the event is removed after its matching acknowledgement');
+  assert.equal(directServer.api.calculateLogRetryDelay(new Error('Failed to fetch'),1),2000,
+    'first transient retry must wait two seconds');
+  assert.equal(directServer.api.calculateLogRetryDelay(new Error('Failed to fetch'),9),300000,
+    'transient retries must be capped at five minutes');
+  assert.equal(directServer.api.calculateLogRetryDelay(new Error('Серверный метод не разрешён.'),1),null,
+    'permanent errors must not schedule an automatic retry');
+
+  // A hidden page, offline browser, or disconnected bridge must not send requests.
+  const hiddenPage = makeContext({visibilityState:'hidden'});
+  hiddenPage.api.persistLogOutboxEntry(event);
+  await hiddenPage.api.drainLogOutbox(true);
+  assert.equal(hiddenPage.calls.length,0,'a hidden page must leave the event in localStorage');
+  hiddenPage.document.visibilityState = 'visible';
+  hiddenPage.api.resumeLogOutboxDrain();
+  assert.equal(hiddenPage.calls.length,1,'returning to the page must resume the queue');
+
+  const offlinePage = makeContext({online:false});
+  offlinePage.api.persistLogOutboxEntry(event);
+  await offlinePage.api.drainLogOutbox(true);
+  assert.equal(offlinePage.calls.length,0,'an offline browser must not send a request');
+
+  const disconnectedPage = makeContext({bridgeConnected:false});
+  disconnectedPage.api.persistLogOutboxEntry(event);
+  await disconnectedPage.api.drainLogOutbox(true);
+  assert.equal(disconnectedPage.calls.length,0,'a disconnected bridge must not receive a journal request');
+
+  // A permanent server error blocks repeated attempts in this page session.
+  const blockedPage = makeContext({
+    failures:['Серверный метод не разрешён.'],
+    replies:[{ok:true,eventId:'stable-event-1'}]
+  });
+  blockedPage.api.persistLogOutboxEntry(event);
+  await blockedPage.api.drainLogOutbox(true);
+  assert.equal(blockedPage.calls.length,1,'the permanent error must be attempted once');
+  assert.equal(blockedPage.timers.length,0,'a permanent error must not create a retry timer');
+  await blockedPage.api.drainLogOutbox(true);
+  assert.equal(blockedPage.calls.length,1,'repeated drain requests must not retry a blocked event');
+  blockedPage.api.resumeLogOutboxDrain();
+  await blockedPage.api.drainLogOutbox(true);
+  assert.equal(blockedPage.calls.length,2,'a reconnect/resume event must allow one new attempt');
+  assert.equal(blockedPage.api.getLogOutboxEntries().length,0,'the event is removed after the resumed request is acknowledged');
 
   // A page reload creates a new JS context and sees the same localStorage entry.
   // An ambiguous/missing server reply must leave it queued with the same ID.

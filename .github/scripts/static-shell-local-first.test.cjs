@@ -338,7 +338,7 @@ test('journal outbox persists events across reload and removes them only after a
       withFailureHandler(callback) { this.failure = callback; return this; },
       logUserAction(...args) {
         calls.push(args);
-        const failure = failures[Math.min(replyIndex,failures.length - 1)];
+        const failure = failures[replyIndex];
         const reply = replies[Math.min(replyIndex,replies.length - 1)];
         replyIndex += 1;
         if (failure) this.failure(new Error(failure));
@@ -397,7 +397,10 @@ test('journal outbox persists events across reload and removes them only after a
     'permanent errors must not schedule an automatic retry');
 
   // A hidden page, offline browser, or disconnected bridge must not send requests.
-  const hiddenPage = makeContext({visibilityState:'hidden'});
+  const hiddenPage = makeContext({
+    visibilityState:'hidden',
+    replies:[{ok:true,eventId:'stable-event-1'}]
+  });
   hiddenPage.api.persistLogOutboxEntry(event);
   await hiddenPage.api.drainLogOutbox(true);
   assert.equal(hiddenPage.calls.length,0,'a hidden page must leave the event in localStorage');

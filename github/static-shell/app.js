@@ -1626,7 +1626,16 @@
   let logOutboxDrainForceRequested = false;
   let logOutboxRetryTimer = null;
   let logOutboxLastCreatedAt = 0;
+  let logOutboxBlockedEventId = '';
   const logOutboxWaiters = new Map();
+
+  function isLogOutboxTransportReady() {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+
+    const bridge = window.DBV6Bridge;
+    return Boolean(bridge && typeof bridge.isConnected === 'function' && bridge.isConnected());
+  }
 
   function isRetryableLogError(error) {
     const message = String(error && error.message || error || '');
@@ -1635,14 +1644,27 @@
   }
 
   function calculateLogRetryDelay(error, attempt) {
-    const retryable = isRetryableLogError(error);
-    const baseDelay = retryable ? 1000 : 60000;
-    const maxDelay = retryable ? 30000 : 3600000;
-    const exponent = Math.min(Math.max(Number(attempt) - 1, 0), 10);
+    if (!isRetryableLogError(error)) return null;
+    const baseDelay = 2000;
+    const maxDelay = 300000;
+    const exponent = Math.min(Math.max(Number(attempt) - 1, 0), 8);
     return Math.min(maxDelay, baseDelay * (2 ** exponent));
   }
 
+  function pauseLogOutboxDrain() {
+    if (logOutboxRetryTimer !== null) {
+      window.clearTimeout(logOutboxRetryTimer);
+      logOutboxRetryTimer = null;
+    }
+  }
+
+  function resumeLogOutboxDrain() {
+    logOutboxBlockedEventId = '';
+    drainLogOutbox(true);
+  }
+
   function scheduleLogOutboxDrain(delayMs) {
+    if (!isLogOutboxTransportReady()) return;
     if (logOutboxRetryTimer !== null) {
       window.clearTimeout(logOutboxRetryTimer);
     }
@@ -1705,6 +1727,8 @@
   }
 
   async function drainLogOutbox(force = false) {
+    if (!isLogOutboxTransportReady()) return;
+
     if (logOutboxDrainRunning) {
       logOutboxDrainRequested = true;
       logOutboxDrainForceRequested = logOutboxDrainForceRequested || force;
@@ -1716,8 +1740,11 @@
       if (!getLogOutboxEntries().length) return;
 
       while (true) {
+        if (!isLogOutboxTransportReady()) break;
+
         const entry = getLogOutboxEntries()[0];
         if (!entry) break;
+        if (logOutboxBlockedEventId === entry.eventId) break;
 
         const retryAt = Number(entry.nextAttemptAt) || 0;
         if (!force && retryAt > Date.now()) {
@@ -1743,24 +1770,31 @@
           entry.lastAttemptAt = Date.now();
           entry.lastError = String(error && error.message || error || 'Неизвестная ошибка').slice(0,1000);
           const delayMs = calculateLogRetryDelay(error,entry.attempts);
-          entry.nextAttemptAt = Date.now() + delayMs;
+          if (delayMs === null) {
+            // Постоянная ошибка не должна запускать бесконечные запросы.
+            // Событие остаётся в localStorage и будет проверено при следующем
+            // восстановлении соединения, возврате во вкладку или новом открытии.
+            logOutboxBlockedEventId = entry.eventId;
+            entry.nextAttemptAt = 0;
+          } else {
+            entry.nextAttemptAt = Date.now() + delayMs;
+          }
           try {
             persistLogOutboxEntry(entry);
           } catch (storageError) {
             console.error('[DBV6_LOG] Не удалось обновить сохранённое событие журнала:',storageError);
           }
-          if (isRetryableLogError(error)) {
+          if (delayMs !== null) {
             console.warn('[DBV6_LOG] Временная ошибка записи журнала; событие сохранено для повтора.');
+            scheduleLogOutboxDrain(delayMs);
           } else {
-            console.error('[DBV6_LOG] Ошибка записи журнала; событие сохранено для повторной проверки:',error);
+            console.error('[DBV6_LOG] Запись журнала остановлена после постоянной ошибки; событие сохранено:',error);
           }
-          scheduleLogOutboxDrain(delayMs);
           break;
         }
       }
     } catch (error) {
       console.error('[DBV6_LOG] Не удалось обработать очередь журнала:',error);
-      scheduleLogOutboxDrain(60000);
     } finally {
       logOutboxDrainRunning = false;
       if (logOutboxDrainRequested) {
@@ -1799,13 +1833,19 @@
     }
 
     const completion = new Promise(resolve => logOutboxWaiters.set(eventId,resolve));
-    drainLogOutbox(true);
+    drainLogOutbox(false);
     return completion;
   }
 
-  window.addEventListener('online',() => drainLogOutbox(true));
-  window.addEventListener('dbv6:bridge-connected',() => drainLogOutbox(true));
-  drainLogOutbox(true);
+  window.addEventListener('online',resumeLogOutboxDrain);
+  window.addEventListener('offline',pauseLogOutboxDrain);
+  window.addEventListener('dbv6:bridge-connected',resumeLogOutboxDrain);
+  window.addEventListener('dbv6:bridge-disconnected',pauseLogOutboxDrain);
+  document.addEventListener('visibilitychange',() => {
+    if (document.visibilityState === 'hidden') pauseLogOutboxDrain();
+    else resumeLogOutboxDrain();
+  });
+  resumeLogOutboxDrain();
 
   // Один ID объединяет действие, результат и локальные данные в одной строке журнала.
   // Каждое последующее изменение получает новую версию; сервер не принимает устаревшие версии.

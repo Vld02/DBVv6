@@ -883,9 +883,76 @@ function logSectionVisit(sessionId, section, eventId = '') {
 }
 
 /**
- * Возвращает версию протокола журнала и пишет безопасные сведения об источнике
- * запроса в журнал выполнения Apps Script. Диагностика не содержит учётных данных,
- * IP-адреса, ФИО, cookies или полного User-Agent.
+ * Последние проверки протокола сохраняются в Script Properties:
+ * они доступны из меню таблицы даже при недоступном журнале выполнения.
+ * Для хранения используется кольцевой буфер из отдельных небольших свойств,
+ * чтобы не упираться в лимит размера одного значения PropertiesService.
+ */
+const JOURNAL_PROTOCOL_DIAGNOSTICS_PREFIX_ = 'DBV6_JOURNAL_PROTOCOL_DIAGNOSTIC_';
+const JOURNAL_PROTOCOL_DIAGNOSTICS_SLOT_COUNT_ = 8;
+
+function saveJournalProtocolDiagnostic_(diagnostic) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return false;
+
+  try {
+    const properties = PropertiesService.getScriptProperties();
+    const prefix = JOURNAL_PROTOCOL_DIAGNOSTICS_PREFIX_;
+    const nextSlot = Number(properties.getProperty(prefix + 'NEXT_SLOT')) || 0;
+    const sequence = (Number(properties.getProperty(prefix + 'SEQUENCE')) || 0) + 1;
+    const record = Object.assign({ sequence }, diagnostic);
+
+    properties.setProperty(
+      prefix + 'SLOT_' + String(nextSlot).padStart(2, '0'),
+      JSON.stringify(record)
+    );
+    properties.setProperty(prefix + 'NEXT_SLOT',
+      String((nextSlot + 1) % JOURNAL_PROTOCOL_DIAGNOSTICS_SLOT_COUNT_));
+    properties.setProperty(prefix + 'SEQUENCE', String(sequence));
+    return true;
+  } catch (error) {
+    // Ошибка сохранения диагностики не должна мешать проверке протокола журнала.
+    return false;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Возвращает сохранённые проверки, от новых к старым.
+ * Функция используется пунктом меню таблицы.
+ */
+function getLastJournalProtocolDiagnostics_() {
+  const properties = PropertiesService.getScriptProperties();
+  const prefix = JOURNAL_PROTOCOL_DIAGNOSTICS_PREFIX_;
+  const records = [];
+
+  for (let index = 0; index < JOURNAL_PROTOCOL_DIAGNOSTICS_SLOT_COUNT_; index += 1) {
+    const raw = properties.getProperty(
+      prefix + 'SLOT_' + String(index).padStart(2, '0')
+    );
+    if (!raw) continue;
+
+    try {
+      const record = JSON.parse(raw);
+      if (record && typeof record === 'object' &&
+          Number.isFinite(Number(record.sequence))) {
+        records.push(record);
+      }
+    } catch (error) {
+      // Повреждённая отдельная запись пропускается; остальные остаются доступны.
+    }
+  }
+
+  return records.sort((left, right) =>
+    Number(right.sequence) - Number(left.sequence)
+  );
+}
+
+/**
+ * Возвращает версию протокола журнала и сохраняет безопасные сведения об источнике
+ * запроса в свойствах проекта. Диагностика не содержит учётных данных, IP-адреса,
+ * ФИО, cookies или полного User-Agent.
  * @param {Object} clientDiagnostics Диагностические сведения от экземпляра страницы.
  */
 function getJournalProtocolVersion(clientDiagnostics = {}) {
@@ -927,7 +994,7 @@ function getJournalProtocolVersion(clientDiagnostics = {}) {
     receivedAt: new Date().toISOString()
   };
 
-  console.log('[DBV6_JOURNAL_PROTOCOL_CHECK] ' + JSON.stringify(diagnostic));
+  saveJournalProtocolDiagnostic_(diagnostic);
   return { version: 3 };
 }
 

@@ -426,8 +426,7 @@ test('journal outbox persists events across reload and removes them only after a
   assert.equal(blockedPage.timers.length,0,'a permanent error must not create a retry timer');
   await blockedPage.api.drainLogOutbox(true);
   assert.equal(blockedPage.calls.length,1,'repeated drain requests must not retry a blocked event');
-  blockedPage.api.resumeLogOutboxDrain();
-  await blockedPage.api.drainLogOutbox(true);
+  await blockedPage.api.resumeLogOutboxDrain();
   assert.equal(blockedPage.calls.length,2,'a reconnect/resume event must allow one new attempt');
   assert.equal(blockedPage.api.getLogOutboxEntries().length,0,'the event is removed after the resumed request is acknowledged');
 
